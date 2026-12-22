@@ -8,6 +8,7 @@ import { ProjectStage } from "../../../enums";
 import { normalizePhone, parseQuoteWorkbook } from "./parse-quote-workbook";
 import {
   COVER,
+  type Cells,
   PRICED,
   SETTLED,
   type Sheets,
@@ -217,4 +218,55 @@ test("the headings a real workbook uses are read the same", async () => {
   expect(out.quote.vat_rate).toBe(0.08);
   expect(out.quote.items.map((i) => i.unit_price)).toEqual([2_000_000, 85_000]);
   expect(out.quote.items[1]?.unit).toBe("m2");
+});
+
+// 2026 workbooks: "VAT 10%" rather than "Thuế VAT", "Tổng giá trị" totals.
+// Before tax: 12.200.000 less the 200.000 discount = 12.000.000.
+test("VAT comes from its row, else from the file's own total, else 8%", async () => {
+  const quote = async (cells: Cells) => {
+    const { quote, warnings } = await filled({
+      sheet1: COVER,
+      sheet2: { ...PRICED, ...cells },
+    });
+    return {
+      rate: quote.vat_rate,
+      prices: quote.items.map((i) => i.unit_price),
+      warnings,
+    };
+  };
+  const AFTER = "Tổng giá trị (bao gồm VAT)";
+  const BEFORE = "Tổng giá trị (chưa bao gồm VAT)";
+
+  expect(
+    await quote({
+      A42: BEFORE,
+      A44: "",
+      A45: "VAT 10%",
+      A46: AFTER,
+      F46: 13_200_000,
+    })
+  ).toMatchObject({ rate: 0.1, warnings: [] });
+
+  // "Vật tư phụ" folds to "vat tu phu": not a VAT row.
+  expect(
+    await quote({ A45: "Vật tư phụ", A46: AFTER, F46: 13_200_000 })
+  ).toMatchObject({ rate: 0.1, warnings: [] });
+
+  const noTaxAdded = await quote({ A46: AFTER, F46: 12_000_000 });
+  expect(noTaxAdded.rate).toBe(0.08);
+  expect(noTaxAdded.warnings).toEqual([
+    expect.stringContaining("chưa cộng thuế"),
+  ]);
+
+  for (const [note, rate, prices, warning] of [
+    ["", 0.08, [2_000_000, 85_000], "dùng 8%"],
+    ["Đã bao gồm vật tư", 0.08, [2_000_000, 85_000], "dùng 8%"],
+    ["Đơn giá đã bao gồm VAT", 0.08, [1_851_852, 78_704], "đã tách 8%"],
+    ["Đơn giá không xuất VAT", 0, [2_000_000, 85_000], "dùng 0%"],
+  ] as const) {
+    const out = await quote({ A45: "", A47: note });
+    expect(out.rate).toBe(rate);
+    expect(out.prices).toEqual(prices);
+    expect(out.warnings).toEqual([expect.stringContaining(warning)]);
+  }
 });

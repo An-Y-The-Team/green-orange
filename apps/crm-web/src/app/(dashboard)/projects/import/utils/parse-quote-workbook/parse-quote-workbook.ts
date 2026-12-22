@@ -287,21 +287,28 @@ const SETTLEMENT_COLUMNS: Columns = {
 const ROMAN = /^[IVXLC]+\.?$/;
 
 // The totals rows, in every wording a real workbook has used:
-// "Tổng cộng trước thuế" | "TỔNG CỘNG CHƯA BAO GỒM THUẾ" (the Σ to cross-check),
-// "Thuế VAT 8%" | "THUẾ GIÁ TRỊ GIA TĂNG 8%" (the rate),
-// "Tổng cộng sau thuế" | "TỔNG CỘNG BAO GỒM THUẾ GTGT" (where the block ends).
+// "Tổng cộng trước thuế" | "TỔNG CỘNG CHƯA BAO GỒM THUẾ" |
+// "Tổng giá trị (chưa bao gồm VAT)" (the Σ to cross-check),
+// "Thuế VAT 8%" | "THUẾ GIÁ TRỊ GIA TĂNG 8%" | "VAT 8%" | "Thuế 8%" (the rate),
+// "Tổng cộng sau thuế" | "TỔNG CỘNG BAO GỒM THUẾ GTGT" |
+// "Tổng giá trị (bao gồm VAT)" (where the block ends).
+// Not a bare "Tổng", which a line ("Tổng vệ sinh") may start with.
+const isTotalLabel = (label: string) => /^tong (?:cong|gia tri)/.test(label);
+
 const isBeforeTax = (label: string) =>
-  label.startsWith("tong cong") &&
+  isTotalLabel(label) &&
   !label.includes("giam gia") &&
   /truoc thue|chua bao gom/.test(label);
 
+// A bare "VAT" must be followed by its rate: "Vật tư phụ" folds to "vat tu phu".
 const isVat = (label: string) =>
-  label.startsWith("thue") && /vat|gtgt|gia tri gia tang/.test(label);
+  (label.startsWith("thue") && /vat|gtgt|gia tri gia tang/.test(label)) ||
+  /^(?:thue|vat)\s*[:(]?\s*\d+(?:[.,]\d+)?\s*%/.test(label);
 
 const isAfterTax = (label: string) =>
-  label.startsWith("tong cong") &&
+  isTotalLabel(label) &&
   !label.includes("chua") &&
-  /sau thue|bao gom thue/.test(label);
+  /sau thue|bao gom (?:thue|vat(?! (?:tu|lieu)))/.test(label);
 
 /**
  * "12,5" | "1.000.000" | "85,000" | 1000000 → number; blank → undefined;
@@ -373,12 +380,12 @@ function readMoney(
 
   const get = (row: SheetRow, key: PriceColumn) =>
     cols[key] ? row.cells.get(cols[key]!) : undefined;
-  // "Tổng cộng trước thuế" (báo giá, quyết toán) / "Tổng % trung bình"
-  // (nghiệm thu) — not a bare "Tổng", which a line ("Tổng vệ sinh") may start with.
+  // A totals label (báo giá, quyết toán) / "Tổng % trung bình" (nghiệm thu).
   const isTotal = (row: SheetRow) =>
-    [...row.cells.values()].some((v) =>
-      /^\s*tong (?:cong|%)/.test(fold(text(v)))
-    );
+    [...row.cells.values()].some((v) => {
+      const label = fold(text(v));
+      return isTotalLabel(label) || label.startsWith("tong %");
+    });
 
   const items: ParsedItem[] = [];
   let category: string | undefined;
@@ -429,6 +436,8 @@ function readMoney(
   let vatRate: number | undefined;
   let discount: number | undefined;
   let sheetSubtotal: number | undefined;
+  let sheetTotal: number | undefined;
+  let vatIncluded = false;
   for (const row of rows.slice(at)) {
     const label = fold(
       [...row.cells.values()].map(text).find((t) => /\p{L}/u.test(t)) ?? ""
@@ -439,7 +448,10 @@ function readMoney(
     const amount = toNumber(get(row, PriceColumn.AMOUNT));
     const figure =
       amount !== undefined && !Number.isNaN(amount) ? amount : numbers.at(-1);
-    if (isAfterTax(label)) break;
+    if (isAfterTax(label)) {
+      sheetTotal = figure;
+      break;
+    }
     if (label.startsWith("giam gia")) discount ??= Math.round(figure ?? 0);
     else if (isVat(label)) {
       const pct = /(\d+(?:[.,]\d+)?)\s*%/.exec(label)?.[1];
@@ -452,11 +464,37 @@ function readMoney(
     (sum, it) => sum + Math.round(it.quantity * it.unit_price),
     0
   );
-  if (vatRate === undefined) {
-    vatRate = 0.08;
-    warnings.push(`${where}: không thấy dòng "Thuế VAT …%" — dùng 8%.`);
-  }
   discount ??= 0;
+  const net = subtotal - discount;
+  const totalIs = (rate: number) =>
+    sheetTotal !== undefined &&
+    net > 0 &&
+    Math.abs(sheetTotal - net * (1 + rate)) <= 2;
+  if (vatRate === undefined) {
+    // No VAT row: the file's own after-tax total tells the rate, else 8%.
+    const inferred = [0.08, 0.1, 0.05].find(totalIs);
+    vatRate = inferred ?? 0.08;
+    if (inferred === undefined) {
+      // Not folded: without its accents "vật tư" would read as "VAT".
+      const words = rows
+        .flatMap((row) => [...row.cells.values()].map(text))
+        .join("\n")
+        .normalize("NFC")
+        .toLowerCase();
+      if (/đã bao gồm[^\n]{0,10}\bvat\b/.test(words)) {
+        vatIncluded = true;
+        warnings.push(
+          `${where}: file ghi đơn giá đã bao gồm VAT, đã tách 8% ra khỏi đơn giá.`
+        );
+      } else if (/không xuất vat\b/.test(words)) {
+        vatRate = 0;
+        warnings.push(`${where}: file ghi không xuất VAT, dùng 0%.`);
+      } else warnings.push(`${where}: không thấy dòng "Thuế VAT …%", dùng 8%.`);
+    }
+  } else if (vatRate > 0 && totalIs(0))
+    warnings.push(
+      `${where}: có dòng VAT nhưng tổng sau thuế trong file chưa cộng thuế.`
+    );
   if (discount < 0) errors.push(`${where}: giảm giá âm.`);
   if (discount > subtotal)
     errors.push(`${where}: giảm giá lớn hơn tổng trước thuế.`);
@@ -466,5 +504,12 @@ function readMoney(
     warnings.push(
       `${where}: tổng trước thuế trong file (${Math.round(sheetSubtotal).toLocaleString("vi-VN")}) khác tổng tính lại từ các dòng (${subtotal.toLocaleString("vi-VN")}) — kiểm tra công thức trong file.`
     );
-  return result(items, vatRate, discount);
+  if (!vatIncluded) return result(items, vatRate, discount);
+  // The CRM adds VAT on top. Whole-đồng prices, so the total may move slightly.
+  const beforeVat = (price: number) => Math.round(price / (1 + vatRate));
+  return result(
+    items.map((it) => ({ ...it, unit_price: beforeVat(it.unit_price) })),
+    vatRate,
+    beforeVat(discount)
+  );
 }

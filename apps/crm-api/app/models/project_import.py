@@ -4,6 +4,7 @@ Each reference is an existing id OR the fields to create it from. Mirrors the
 DTOs in crm-api-nest `projects/project-import.ts`.
 """
 
+from datetime import date
 from enum import StrEnum
 from typing import Self
 
@@ -91,6 +92,8 @@ class ProjectImport(SQLModel):
     type_ids: list[int] = Field(min_length=1)
     stage: ImportStage
     request_note: str | None = None
+    # The date on the papers. Its year numbers the CT code.
+    original_date: date | None = None
     quote: ImportQuote
     # Only for a job whose quyết toán is already in the workbook.
     settlement: ImportSettlement | None = None

@@ -22,6 +22,7 @@ from app.api.routes.receivables import (
     assert_discount_within,
     insert_settlement,
 )
+from app.core.rules import business_today
 from app.models.client import Client, Contact, Location
 from app.models.project import Project, ProjectWithRelations
 from app.models.project_import import (
@@ -100,6 +101,11 @@ def import_project(session: SessionDep, payload: ProjectImport) -> Project:
             status.HTTP_400_BAD_REQUEST,
             "a settlement is only imported at stage settlement",
         )
+    # A typo like 2062 would open a CT-2062 series.
+    if payload.original_date and payload.original_date > business_today():
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "original_date is in the future"
+        )
     # Fail before writing anything when the money cannot be stored.
     rows, total = compute_items(payload.quote.items)
     discount = int(payload.quote.discount_amount or 0)
@@ -132,6 +138,7 @@ def import_project(session: SessionDep, payload: ProjectImport) -> Project:
             decision_maker_contact_id=working,
             stage=payload.stage.value,
             request_note=payload.request_note,
+            original_date=payload.original_date,
         )
         session.add(
             Quote(

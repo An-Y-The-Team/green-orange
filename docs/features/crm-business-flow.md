@@ -496,6 +496,11 @@ and delete rows): `projects/import/utils/parse-quote-workbook`.
   `QUOTE_COLUMNS` / `isBeforeTax` / `isVat` / `isAfterTax`. The file's own `Tổng cộng trước thuế` is
   only cross-checked — the template's SUBTOTAL covers a fixed range, so a
   mismatch is a warning, never silently "fixed".
+  **VAT without a `Thuế VAT x%` row**: the rate the file's own after-tax total
+  shows; else, by the file's wording, `đã bao gồm VAT` = 8% taken out of every
+  đơn giá (the CRM adds VAT on top), `không xuất VAT` = 0%, no wording = 8%.
+  The last three each show a warning. So does a VAT row whose after-tax total
+  never added the tax.
 - **Stage** = how far the paperwork goes: any `Khối lượng thực tế` on the quyết
   toán sheet → Quyết toán (its lines become a draft quyết toán + draft bill);
   else any `Khối lượng nghiệm thu` → Nghiệm thu; else Báo giá. The operator may
@@ -523,6 +528,11 @@ quyết toán + bill when settled. A refused file leaves nothing behind and neve
 blocks the others. The original workbook is then filed on the project as an
 attachment (`other`, "File báo giá gốc"); if storage refuses it the project
 stays and the card says so. `Mã số CT` and `Ngày` ride on the intake note.
+
+**A backfilled job keeps its own date.** `Ngày` is also sent as `original_date`,
+shown on the job page as **Ngày hồ sơ**, and its year numbers the code: a job from
+2026 imported in January 2027 is `CT-2026-…`. A blank, impossible or future date
+is left out, and the job is then numbered in the current year.
 
 Out of scope (v1): contracts (.docx), PDFs/scans, the đề nghị thanh toán sheet.
 
@@ -576,3 +586,7 @@ Out of scope (v1): contracts (.docx), PDFs/scans, the đề nghị thanh toán s
 - 2026-10-07 — **Nhập từ báo giá**: operator workbooks → công trình (parse in
   the browser by label, match client by MST/name, one-transaction
   `POST /projects/import`); Quote gains `discount_amount` (giảm giá trước thuế).
+- 2026-12-23: the workbook import reads VAT from more wordings, and applies the
+  rules above when a file has no VAT row.
+- 2026-12-22: imported jobs keep `original_date`, which also decides the year in
+  their CT code.

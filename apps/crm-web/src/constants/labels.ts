@@ -278,6 +278,7 @@ export const FIELDS = {
   amount: "Số tiền",
   signDate: "Ngày ký",
   createdDate: "Ngày tạo",
+  originalDate: "Ngày hồ sơ",
   collectDate: "Ngày thu",
   dueDate: "Hạn thanh toán",
   fromDate: "Từ ngày",

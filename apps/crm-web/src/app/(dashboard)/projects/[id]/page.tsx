@@ -116,7 +116,10 @@ export default async function ProjectDetailPage({
         getProjectTimekeeping({
           projectId: project.id,
           range: {
-            from: project.start_date ?? localDateOf(project.created_at),
+            from:
+              project.start_date ??
+              project.original_date ??
+              localDateOf(project.created_at),
             to: todayISO(),
           },
         })

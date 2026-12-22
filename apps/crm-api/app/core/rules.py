@@ -217,7 +217,9 @@ def next_sequence(existing_codes: Iterable[str], prefix: str, year: int) -> int:
     return max(sequences, default=0) + 1
 
 
-def next_code(session: Session, model: type, prefix: str) -> str:
+def next_code(
+    session: Session, model: type, prefix: str, year: int | None = None
+) -> str:
     """Server-assigned document code for the real code families: CT-2026-001,
     HD-2026-004.
 
@@ -226,8 +228,10 @@ def next_code(session: Session, model: type, prefix: str) -> str:
     code constraint makes the loser fail with an integrity conflict, which
     the API maps to 409. A transactional/retry-based allocator is deferred.
     Keep this behavior aligned with crm-api-nest/src/common/code.ts.
+
+    `year` is only for backfill: an imported job is numbered in its own year.
     """
-    year = business_today().year
+    year = year or business_today().year
     existing = session.exec(
         select(model.code).where(model.code.startswith(f"{prefix}-{year}-"))
     ).all()

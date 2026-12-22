@@ -156,6 +156,41 @@ describe("POST /projects/import", () => {
     expect(project.working_contact_id).toBe(102);
   });
 
+  test("original_date is stored and its year numbers the code", async () => {
+    const { prisma, log } = fake();
+    const project: any = await new ProjectImportController(prisma).import({
+      ...BASE,
+      original_date: "2025-12-31",
+    } as any);
+    expect(project.code).toBe("CT-2025-001");
+    const [, row] = log.find(([op]) => op === "project.create")!;
+    expect(row.original_date).toEqual(new Date("2025-12-31T00:00:00Z"));
+  });
+
+  test("a future original_date is refused before anything is written", async () => {
+    const { prisma, log } = fake();
+    await expect(
+      new ProjectImportController(prisma).import({
+        ...BASE,
+        original_date: "2999-01-01",
+      } as any)
+    ).rejects.toThrow(/in the future/);
+    expect(log).toEqual([]);
+  });
+
+  test("original_date must be a real YYYY-MM-DD", async () => {
+    const errors = async (original_date: unknown) =>
+      (
+        await validate(
+          plainToInstance(ImportProjectDto, { ...BASE, original_date })
+        )
+      ).map((e) => e.property);
+    expect(await errors("2025-12-31")).toEqual([]);
+    expect(await errors(undefined)).toEqual([]);
+    for (const bad of ["2025", "31/12/2025", "2025-02-30", 2025])
+      expect(await errors(bad)).toEqual(["original_date"]);
+  });
+
   test("a site of another client is refused", () =>
     expect(
       new ProjectImportController(

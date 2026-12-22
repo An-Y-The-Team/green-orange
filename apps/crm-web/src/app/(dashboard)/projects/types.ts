@@ -88,6 +88,7 @@ export interface Project {
   acceptance_sub_status?: AcceptanceSubStatus | null; // stage 7
   acceptance_scheduled_date?: string | null; // date the client set for inspection
   acceptance_passed_date?: string | null; // stamped on passed
+  original_date?: string | null; // imported jobs: the date on their papers
   created_at: string;
   updated_at: string;
 

@@ -124,6 +124,9 @@ class Project(SQLModel, table=True):
     acceptance_scheduled_date: date | None = None
     # Stamped server-side when acceptance_sub_status → passed.
     acceptance_passed_date: date | None = None
+    # Imported jobs only: the date on their papers; its year numbers the code.
+    # Twin of Nest Project.original_date.
+    original_date: date | None = None
     created_at: datetime = Field(
         default_factory=utcnow, sa_type=DateTime(timezone=True)
     )
@@ -267,6 +270,7 @@ class ProjectPublic(SQLModel):
     acceptance_sub_status: str | None
     acceptance_scheduled_date: date | None
     acceptance_passed_date: date | None
+    original_date: date | None
     created_at: datetime
     updated_at: datetime
 

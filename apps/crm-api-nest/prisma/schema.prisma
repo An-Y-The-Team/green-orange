@@ -150,6 +150,7 @@ model Project {
   acceptance_sub_status     String? // request_sent | inspecting | rework | signing | passed
   acceptance_scheduled_date DateTime? @db.Date // day the client booked the inspection
   acceptance_passed_date    DateTime? @db.Date // stamped when acceptance_sub_status → passed
+  original_date             DateTime? @db.Date // imported jobs only: the date on their papers; its year numbers the code
   created_at                DateTime  @default(now())
   updated_at                DateTime  @updatedAt
 

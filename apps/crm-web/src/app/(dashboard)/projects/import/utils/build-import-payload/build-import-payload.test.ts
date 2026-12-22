@@ -67,6 +67,7 @@ test("nothing matched → everything created from the workbook", () => {
     stage: ProjectStage.SETTLEMENT,
     request_note:
       "Nhập từ báo giá: BG Bread Talk.xlsx · Mã số CT: 2026/07/15-BreadTalk · Ngày báo giá: 15/07/2026",
+    original_date: "2026-07-15",
     quote: MONEY,
     settlement: WORKBOOK.settlement,
   });

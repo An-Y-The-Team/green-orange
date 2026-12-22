@@ -113,8 +113,11 @@ def insert_project(session: Session, *, type_ids: list[int], **fields) -> Projec
     flushed, NOT committed, so the caller's other writes share the transaction.
     Ids are trusted: POST /projects and POST /projects/import check ownership
     first. Twin of crm-api-nest `projects/insert-project.ts`."""
+    original_date = fields.get("original_date")
     project = Project(
-        code=next_code(session, Project, "CT"),
+        code=next_code(
+            session, Project, "CT", original_date.year if original_date else None
+        ),
         types=resolve_types(session, type_ids),
         **fields,
     )

@@ -16,9 +16,10 @@ export async function insertProject(
     ...data
   }: Omit<
     Prisma.ProjectUncheckedCreateInput,
-    "code" | "stage" | "types" | "survey_items"
+    "code" | "stage" | "types" | "survey_items" | "original_date"
   > & {
     type_ids: number[];
+    original_date?: Date | null; // UTC midnight, see toDate()
     stage?: string;
     survey_items?: Prisma.InputJsonValue;
   }
@@ -26,7 +27,11 @@ export async function insertProject(
   const project = await tx.project.create({
     data: {
       ...data,
-      code: await nextCode(tx.project, "CT"),
+      code: await nextCode(
+        tx.project,
+        "CT",
+        data.original_date?.getUTCFullYear()
+      ),
       stage: stage ?? "request",
       types: { connect: type_ids.map((id) => ({ id })) },
     },
