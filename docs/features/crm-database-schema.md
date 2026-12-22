@@ -148,6 +148,7 @@ The spine. Stage + orthogonal status + per-stage sub-statuses live here.
 | acceptance_sub_status     | text null         | `request_sent` \| `inspecting` \| `rework` \| `signing` \| `passed` (null counts as `request_sent`)                                     |
 | acceptance_scheduled_date | date null         | appointment date the client picked; required to leave `request_sent`, editable while `inspecting`/`rework`                              |
 | acceptance_passed_date    | date null         | stamped when acceptance_sub_status → `passed` (2026-07-23 UI deltas)                                                                    |
+| original_date             | date null         | imported jobs only: the date on their papers; its year numbers the CT code (2026-12-22)                                                 |
 | created_at / updated_at   | timestamptz       |                                                                                                                                         |
 
 Stage-3 gate 2 (deposit received) is not a column — it's the `deposit`

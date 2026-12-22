@@ -5,6 +5,7 @@ client, money rejected before anything is written. Mirrors crm-api-nest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, func, select
 
+from app.core.rules import business_today
 from app.models.client import Client, Contact, Location
 from app.models.project import Project
 from app.models.quote import Quote
@@ -93,6 +94,35 @@ def test_existing_client_and_site_are_reused(client: TestClient, fixtures: dict)
     assert project["client_id"] == fixtures["client_id"]
     # No contact in the file → the site manager runs the job, as on POST /projects.
     assert project["working_contact_id"] == fixtures["contact_id"]
+
+
+def test_original_date_is_stored_and_its_year_numbers_the_code(
+    client: TestClient, fixtures: dict
+):
+    first = client.post(
+        "/projects/import", json=body(fixtures, original_date="2025-12-31")
+    )
+    assert first.status_code == 201, first.text
+    assert first.json()["code"] == "CT-2025-001"
+    assert first.json()["original_date"] == "2025-12-31"
+    second = client.post(
+        "/projects/import", json=body(fixtures, original_date="2025-01-02")
+    )
+    assert second.json()["code"] == "CT-2025-002"
+    # Without a date, the current year's own series is untouched.
+    plain = client.post("/projects/import", json=body(fixtures)).json()
+    assert plain["original_date"] is None
+    assert plain["code"].startswith(f"CT-{business_today().year}-")
+
+
+def test_a_future_or_malformed_original_date_is_refused(
+    client: TestClient, session: Session, fixtures: dict
+):
+    before = count(session, Client)
+    for bad, code in (("2999-01-01", 400), ("31/12/2025", 422), ("2025-02-30", 422)):
+        res = client.post("/projects/import", json=body(fixtures, original_date=bad))
+        assert res.status_code == code, res.text
+    assert count(session, Client) == before
 
 
 def test_a_site_of_another_client_is_refused(client: TestClient, fixtures: dict):

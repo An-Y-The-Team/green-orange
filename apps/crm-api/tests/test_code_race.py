@@ -51,12 +51,12 @@ def watch(monkeypatch, module, steal: str | None = None, times: int = 0) -> list
     handed: list[str] = []
     remaining = {"n": times}
 
-    def fake(session, model, prefix):
+    def fake(session, model, prefix, year=None):
         if steal is not None and remaining["n"] > 0:
             remaining["n"] -= 1
             code = steal
         else:
-            code = real(session, model, prefix)
+            code = real(session, model, prefix, year)
         handed.append(code)
         return code
 

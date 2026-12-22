@@ -314,6 +314,11 @@ export function WorkspaceHeader({
                   {c.phone ? ` (${c.phone})` : ""}
                 </span>
               ))}
+              {project.original_date ? (
+                <span>
+                  {`· ${FIELDS.originalDate}: ${formatDate(project.original_date)}`}
+                </span>
+              ) : null}
               {project.types.map((t) => (
                 <Badge key={t.id} variant="outline">
                   {t.name}

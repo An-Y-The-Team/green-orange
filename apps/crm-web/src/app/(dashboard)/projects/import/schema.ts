@@ -56,6 +56,10 @@ export const importProjectSchema = z.object({
   type_ids: z.array(z.number().int().positive()).min(1),
   stage: z.enum(IMPORT_STAGES as [ProjectStage, ...ProjectStage[]]),
   request_note: z.string().optional(),
+  original_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
   quote: money,
   settlement: money.optional(),
 });

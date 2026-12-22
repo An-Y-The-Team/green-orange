@@ -524,6 +524,11 @@ blocks the others. The original workbook is then filed on the project as an
 attachment (`other`, "File báo giá gốc"); if storage refuses it the project
 stays and the card says so. `Mã số CT` and `Ngày` ride on the intake note.
 
+**A backfilled job keeps its own date.** `Ngày` is also sent as `original_date`,
+shown on the job page as **Ngày hồ sơ**, and its year numbers the code: a job from
+2026 imported in January 2027 is `CT-2026-…`. A blank, impossible or future date
+is left out, and the job is then numbered in the current year.
+
 Out of scope (v1): contracts (.docx), PDFs/scans, the đề nghị thanh toán sheet.
 
 ## Changelog
@@ -576,3 +581,5 @@ Out of scope (v1): contracts (.docx), PDFs/scans, the đề nghị thanh toán s
 - 2026-10-07 — **Nhập từ báo giá**: operator workbooks → công trình (parse in
   the browser by label, match client by MST/name, one-transaction
   `POST /projects/import`); Quote gains `discount_amount` (giảm giá trước thuế).
+- 2026-12-22: imported jobs keep `original_date`, which also decides the year in
+  their CT code.

@@ -83,16 +83,18 @@ type CodeFindMany = {
  * constraint makes the loser fail with an integrity conflict, which
  * PrismaExceptionFilter maps to 409. A transactional/retry-based allocator is
  * deferred. Keep this behaviour aligned with crm-api/app/core/rules.py.
+ *
+ * `year` is only for backfill: an imported job is numbered in its own year.
  */
 export async function nextCode(
   delegate: CodeFindMany,
-  prefix: string
-): Promise<string> {
+  prefix: string,
   // The Vietnam business year, not the container's. `businessDateString`
   // already resolves the calendar date in Asia/Ho_Chi_Minh, so slicing its
   // YYYY off cannot drift the way `new Date().getFullYear()` would on a
   // UTC-clocked box during the seven hours either side of midnight.
-  const year = Number(businessDateString().slice(0, 4));
+  year = Number(businessDateString().slice(0, 4))
+): Promise<string> {
   // Only this prefix and this year leave Postgres — the count is the series
   // length, never the table.
   const rows = await delegate.findMany({

@@ -1,6 +1,7 @@
 import { ProjectStage } from "../../../enums";
 import type { ImportProjectBody } from "../../schema";
 import type { ParsedWorkbook, WorkbookMatch } from "../../types";
+import { printedDateToISO } from "../printed-date-to-iso/printed-date-to-iso";
 
 /**
  * One workbook + what matching found + the operator's picks → the POST
@@ -55,6 +56,7 @@ export function buildImportPayload({
     type_ids: typeIds,
     stage,
     request_note,
+    original_date: printedDateToISO(project?.date),
     quote,
     // The quyết toán only travels with a job imported AT that stage — the
     // operator may have moved it back, and the server refuses it elsewhere.

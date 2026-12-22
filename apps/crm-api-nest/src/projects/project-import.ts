@@ -22,12 +22,14 @@ import { Type } from "class-transformer";
 import {
   ArrayMinSize,
   IsArray,
+  IsDateString,
   IsDefined,
   IsIn,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
   MinLength,
@@ -35,7 +37,8 @@ import {
   ValidateNested,
 } from "class-validator";
 
-import { toBig } from "../common/coerce";
+import { businessDateString } from "../common/business-date";
+import { toBig, toDate } from "../common/coerce";
 import { STAGE_ORDER } from "../common/stage";
 import { PrismaService } from "../prisma/prisma.service";
 import {
@@ -119,6 +122,12 @@ export class ImportProjectDto {
   @IsInt({ each: true }) @ArrayMinSize(1) type_ids: number[];
   @IsIn(IMPORT_STAGE) stage: string;
   @IsOptional() @IsString() request_note?: string;
+  // The date on the papers. Its year numbers the CT code. IsDateString alone
+  // also takes "2026" and full timestamps, hence the pattern.
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  original_date?: string;
   @IsDefined()
   @ValidateNested()
   @Type(() => ImportQuoteDto)
@@ -143,6 +152,9 @@ export class ProjectImportController {
       throw new BadRequestException(
         "a settlement is only imported at stage settlement"
       );
+    // A typo like 2062 would open a CT-2062 series.
+    if (dto.original_date && dto.original_date > businessDateString())
+      throw new BadRequestException("original_date is in the future");
     // Fail before writing anything when the money cannot be stored.
     const quote = computeItems(dto.quote.items);
     const discount = toBig(dto.quote.discount_amount ?? 0)!;
@@ -178,6 +190,7 @@ export class ProjectImportController {
         decision_maker_contact_id: working,
         stage: dto.stage,
         request_note: dto.request_note,
+        original_date: toDate(dto.original_date),
         type_ids: dto.type_ids,
       });
       await tx.quote.create({
