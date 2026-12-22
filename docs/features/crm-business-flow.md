@@ -496,6 +496,11 @@ and delete rows): `projects/import/utils/parse-quote-workbook`.
   `QUOTE_COLUMNS` / `isBeforeTax` / `isVat` / `isAfterTax`. The file's own `Tổng cộng trước thuế` is
   only cross-checked — the template's SUBTOTAL covers a fixed range, so a
   mismatch is a warning, never silently "fixed".
+  **VAT without a `Thuế VAT x%` row**: the rate the file's own after-tax total
+  shows; else, by the file's wording, `đã bao gồm VAT` = 8% taken out of every
+  đơn giá (the CRM adds VAT on top), `không xuất VAT` = 0%, no wording = 8%.
+  The last three each show a warning. So does a VAT row whose after-tax total
+  never added the tax.
 - **Stage** = how far the paperwork goes: any `Khối lượng thực tế` on the quyết
   toán sheet → Quyết toán (its lines become a draft quyết toán + draft bill);
   else any `Khối lượng nghiệm thu` → Nghiệm thu; else Báo giá. The operator may
@@ -581,5 +586,7 @@ Out of scope (v1): contracts (.docx), PDFs/scans, the đề nghị thanh toán s
 - 2026-10-07 — **Nhập từ báo giá**: operator workbooks → công trình (parse in
   the browser by label, match client by MST/name, one-transaction
   `POST /projects/import`); Quote gains `discount_amount` (giảm giá trước thuế).
+- 2026-12-23: the workbook import reads VAT from more wordings, and applies the
+  rules above when a file has no VAT row.
 - 2026-12-22: imported jobs keep `original_date`, which also decides the year in
   their CT code.
