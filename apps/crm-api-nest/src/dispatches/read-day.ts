@@ -62,6 +62,14 @@ export interface DayReading {
   date: string | null;
 }
 
+export interface Length {
+  at: number;
+  /** Her words. */
+  text: string;
+  /** Null when it is not one number of days: "ba bốn ngày", "ba ngày nữa". */
+  days: number | null;
+}
+
 /** Is somebody, or part of some site, called this word? */
 export interface Names {
   isPerson: (word: string) => boolean;
@@ -136,7 +144,33 @@ const TOMORROW = /\b(hom|ngay|sang|trua|chieu|toi|dem)\s+mai\b/g;
 const BARE_TOMORROW = /\bmai\b/g;
 const DAY_AFTER = /\b(?:ngay\s+)?mot\b/g;
 const VAGUE =
-  /\bmai\s+mot\b|\bhom\s+qua\b|\bngay\s+kia\b|\b(?:dau|cuoi|het)\s+(?:tuan|thang)\b|\b(?:tuan|thang)\s+(?:nay|sau|toi)\b|\b(?:\d{1,2}|hai|ba|may|vai|ca|nguyen)\s+(?:ngay|tuan|thang|hom)\b(?!\s*\d)|\b\d{1,2}\s+thang\s+\d{1,2}\b/g;
+  /\bmai\s+mot\b|\bhom\s+qua\b|\bngay\s+kia\b|\b(?:dau|cuoi|het)\s+(?:tuan|thang)\b|\b(?:tuan|thang)\s+(?:nay|sau|toi)\b|(?<!\b(?:tang|lau|quan|phuong)\s+)\b(?:\d{1,2}|hai|ba|may|vai|ca|nguyen)\s+(?:ngay|tuan|thang|hom)\b(?!\s*\d)|\b\d{1,2}\s+thang\s+\d{1,2}\b/g;
+// With accents only: "Năm" is a worker's name too, and "ngay" is "right away".
+const NUMBERS: Record<string, number> = {
+  một: 1,
+  hai: 2,
+  ba: 3,
+  bốn: 4,
+  năm: 5,
+  sáu: 6,
+  bảy: 7,
+  tám: 8,
+  chín: 9,
+  mười: 10,
+  mươi: 0, // "hai mươi": not one word, so not read
+};
+const NUMBER = `\\d{1,2}|${Object.keys(NUMBERS).join("|")}`;
+const LENGTH = new RegExp(
+  "(?<![\\p{L}\\p{N}/.–-])" +
+    "(?:(?:(?<cue>làm|chừng|khoảng|tầm|cỡ|độ|trong(?:\\s+vòng)?)|" +
+    "(?<unsure>thứ|hơn|gần|thêm|mỗi|sau|trước|cách|còn|dưới|trên|ít\\s+nhất|tối\\s+đa))\\s+)?" +
+    `(?:(?<before>${NUMBER})(?:\\s*[-–,]\\s*|\\s+))?(?<count>${NUMBER})\\s+ngày(?!\\p{L})` +
+    "(?!\\s*\\d)" +
+    "(?:\\s+(?<other>nữa|trước|sau|rưỡi)(?!\\p{L}))?",
+  "giu"
+);
+const MAX_RANGE = 3; // "5-7 ngày" is a range, "Landmark 81 3 ngày" is not
+
 // "từ mai", "tới thứ 6": more than one day, which the words alone do not settle.
 // "trước thứ 6", "sau thứ 4": not that day at all.
 const RANGE_BEFORE =
@@ -153,14 +187,53 @@ const AFTER_DATE = new Set(
 
 const startsUpper = (text: string) => /^\s*\p{Lu}/u.test(text);
 
+const numberOf = (word: string) => NUMBERS[word.toLowerCase()] ?? Number(word);
+
+/** Cuts "3 ngày", "chừng ba ngày" out of the sentence. */
+export const takeLengths = (sentence: Sentence): Length[] =>
+  [...sentence.source.matchAll(LENGTH)].flatMap((match) => {
+    const { cue, unsure, before, count, other } = match.groups!;
+    if (unsure?.toLowerCase() === "thứ") return []; // "thứ ba ngày…"
+    // "tầng 3 ngày mai", but "làm 3 ngày mai Nam qua…" is three days.
+    // shortcut: without "làm" or "chừng" neither the length nor the day is read
+    // and the day is asked about. Use the recording's pauses when we have them.
+    const after = sentence.source.slice(match.index + match[0].length);
+    if (!cue && /^\s*(?:mai|mốt|nay|kia)(?!\p{L})/iu.test(after)) return [];
+    const days = numberOf(count);
+    const first = before ? numberOf(before) : null;
+    // "Khoa, Năm sáu ngày", "Năm 6 ngày": the worker, then six days.
+    const isName =
+      before !== undefined &&
+      ((/^\p{Lu}/u.test(before) && match.index > 0) ||
+        /^\d/.test(before) !== /^\d/.test(count));
+    const range =
+      first !== null &&
+      !isName &&
+      (/^mười$/i.test(before) ||
+        days === 0 ||
+        (first < days && days - first <= MAX_RANGE));
+    // "Năm ba ngày", "tầng 12 3 ngày": the first number is something else.
+    const skipped =
+      first !== null && !range ? match[0].indexOf(count, before.length) : 0;
+    const text = match[0].slice(skipped);
+    const at = match.index + skipped;
+    sentence.cut(at, text.length);
+    return {
+      at,
+      text,
+      days: range || unsure || other || days === 0 ? null : days,
+    };
+  });
+
 /**
- * Cuts the day out of the sentence. Null = no day in it.
+ * Cuts the day out of the sentence. Null = no day in it. `endKnown`: she also
+ * said how long, so "từ mai" is a start and not an open range.
  */
 export const takeDay = (
   sentence: Sentence,
   today: string,
   { isPerson, isSite }: Names,
-  untilDone: boolean
+  endKnown: boolean
 ): DayReading | null => {
   const isName = (word: string) =>
     word !== "" && (isPerson(word) || isSite(word));
@@ -168,8 +241,8 @@ export const takeDay = (
   const soft: typeof firm = [];
   const add = (found: Found, date: string | null) => {
     const start = RANGE_BEFORE.exec(found.before);
-    // "từ mai tới khi xong" is the one range the form can hold.
-    const range = start !== null && !(untilDone && /từ|tu/i.test(start[0]));
+    // "từ mai tới khi xong", "từ mai 3 ngày": mai is the first day.
+    const range = start !== null && !(endKnown && /từ|tu/i.test(start[0]));
     firm.push({
       at: found.at,
       text: `${start?.[0].trim() ?? ""} ${found.text}`.trim(),
@@ -279,7 +352,9 @@ export const takeDay = (
   for (const [groups] of sentence.folded.matchAll(SHORT_WEEKDAY))
     soft.push({ at: sentence.folded.length, text: groups, date: null });
 
-  const said = firm.length > 0 ? firm : soft;
+  // "mai Hiếu…, mốt Nam…": small letters, so probably the day and not Mai.
+  const maybeDay = soft.filter(({ text }) => text === "mai");
+  const said = firm.length > 0 ? [...firm, ...maybeDay] : soft;
   if (said.length === 0) return null;
   const dates = new Set(said.map(({ date }) => date));
   return {

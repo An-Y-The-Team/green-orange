@@ -44,6 +44,8 @@ export interface SentenceReading {
   until_done: boolean;
   note: string;
   unknown: string[];
+  // The API also sends `groups` and `start`: the same sentence as a plan with
+  // several sites. Not used here, one lượt holds one site.
 }
 
 /** One row of the site picker, flattened so the phone gets only what it shows. */

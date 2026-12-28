@@ -4,6 +4,7 @@ import {
   type Match,
   type RosterMember,
   type RunningJob,
+  asHeard,
   floorsOf,
   matchPerson,
   matchPlace,
@@ -11,7 +12,15 @@ import {
   withoutHonorific,
   words,
 } from "../common/match-names";
-import { type DayReading, Sentence, isAccented, takeDay } from "./read-day";
+import { Led, distinct, groupBySite } from "./group-by-site";
+import {
+  type DayReading,
+  type Length,
+  Sentence,
+  isAccented,
+  takeDay,
+  takeLengths,
+} from "./read-day";
 
 // "Hiếu với Nam qua Vincom Đồng Khởi chiều nay" → the fields of "Giao việc".
 // It fills a form she then checks, so it may miss things but must never be
@@ -31,9 +40,28 @@ export interface SentenceReading {
   /** Floor and time of day, for the Zalo message. */
   note: string;
   unknown: string[];
+  /**
+   * The same sentence as a plan, one entry per site. The one-site form does not
+   * use it: `people` and `day` above keep asking about what it cannot hold.
+   */
+  groups: SiteGroup[];
+  /** The first day of `groups`: `day`, without the "3 ngày" the form refuses. */
+  start: DayReading | null;
+}
+
+export interface SiteGroup {
+  /** Null when no site was named: the people still count. */
+  place: { text: string; options: number[]; certain: boolean } | null;
+  people: Match[];
+  /** Null when she did not say how long. */
+  length: Pick<Length, "text" | "days"> | null;
+  /** "tầng 5": this site's own. */
+  floor: string;
 }
 
 const MAX_SITES = 3;
+// Words in a site's name. Without a limit a long sentence takes seconds.
+const MAX_SITE_WORDS = 12;
 
 const UNTIL_DONE =
   /\b(?:cho\s+)?(?:den|toi)\s+(?:(?:khi|luc)\s+)?(?:nao\s+)?(?:lam\s+)?xong\b/g;
@@ -52,6 +80,8 @@ const TO_PLACE = list(
   "qua sang tới toi đến den ở tại tai về lên xuống ra vô vào bên chỗ đi di làm"
 );
 const JOINER = list("và va với voi cùng cung vs rồi");
+// "Vincom thì Hiếu, còn Nam qua Bitexco": a new part, like a comma.
+const BREAK = list("thì còn xong");
 const NEGATION = list(
   "khỏi đừng không khong nghỉ nghi hủy huỷ thôi thoi bỏ thay đổi trừ"
 );
@@ -59,13 +89,15 @@ const NEGATION = list(
 const MAYBE_NEGATION = list("dung huy khoi khong nghi thoi bo tru thay doi");
 // Names that are also everyday words: "từ", "bảo" (tell), "sơn" (paint).
 const ALSO_A_WORD = list("mai bao tu sang toi den lam son cong hoan");
+// The same with accents: "tú" can only be Tú, "bảo" can still be the verb.
+const ALSO_A_WORD_ACCENTED = list("bảo sơn công hoàn từ sáng tới");
 // "đi với Nam", "đi làm" say nothing about where; "về", "ở nhà" do.
 const NO_PLACE_NEEDED = list("đi di làm");
 const LEADING = list(
-  "cho kêu keu nhờ nho gọi goi nhắn nhan để de thằng bé ông tụi nhóm em"
+  "cho kêu keu nhờ nho gọi goi nhắn nhan để de thằng bé ông tụi nhóm em lại"
 );
 const TRAILING = list(
-  "ơi oi nhé nhe nha nghen nghe giúp giup luôn luon tiếp tiep dùm dum giùm gium lại lai nữa nua ạ từ"
+  "ơi oi nhé nhe nha nghen nghe giúp giup luôn luon tiếp tiep dùm dum giùm gium lại lai nữa nua ạ từ cũng"
 );
 const HEADCOUNT =
   /^(?:\d+|hai|ba|bốn|mấy)\s+(?:đứa|dua|người|nguoi|thằng|anh em|thợ|tho|em)(?:\s+|$)/i;
@@ -93,27 +125,50 @@ const phrasesOf = (source: string, isExactName: (word: string) => boolean) => {
   // `nowhere`: "về", "ở nhà". A place word with no place after it.
   const phrases: {
     text: string;
+    at: number;
+    end: number;
+    /** After "với": together with what came before it. */
+    joined: boolean;
     toPlace: boolean;
     nowhere?: "cut" | "end";
   }[] = [];
   const plain = !isAccented(source);
   let tokens: string[] = [];
+  let at = 0;
+  let last = 0;
   let toPlace = "";
+  let joined = false;
   let negated = false;
   const flush = (next: string, end = "") => {
     const text = trimmed(tokens.join(" "));
     const usable = text !== "" && !(toPlace && saysNothing(text));
-    if (usable) phrases.push({ text, toPlace: toPlace !== "" });
+    if (usable)
+      phrases.push({
+        text,
+        at,
+        end: last,
+        joined,
+        toPlace: toPlace !== "",
+      });
     else if (toPlace && !(next && !text) && !NO_PLACE_NEEDED.has(bare(toPlace)))
       phrases.push({
         text: `${toPlace} ${text}`.trim(),
+        at,
+        end: last,
+        joined,
         toPlace: true,
         nowhere: end === "\n" ? "cut" : "end",
       });
+    if (text !== "") joined = false;
     tokens = [];
     toPlace = next;
   };
-  for (const [token] of source.matchAll(TOKEN)) {
+  const add = (token: string, index: number) => {
+    if (tokens.length === 0) at = index;
+    last = index + token.length;
+    tokens.push(token);
+  };
+  for (const { 0: token, index } of source.matchAll(TOKEN)) {
     const word = bare(token);
     // "Sang qua Bitexco": a worker called Sang, not "sang".
     const isName =
@@ -123,17 +178,24 @@ const phrasesOf = (source: string, isExactName: (word: string) => boolean) => {
       isExactName(word);
     if (!toPlace && MAYBE_NEGATION.has(word) && (plain || !isExactName(word)))
       negated = true;
-    if (!/[\p{L}\p{N}]/u.test(token) || JOINER.has(word)) flush("", token);
-    else if (isName) tokens.push(token);
-    else if (TO_PLACE.has(word)) flush(token);
+    if (JOINER.has(word)) {
+      flush("", token);
+      joined = word !== "rồi";
+    } else if (!/[\p{L}\p{N}]/u.test(token) || BREAK.has(word))
+      flush("", token);
+    else if (isName) {
+      // "Vincom: Hiếu. Bitexco: Tú"
+      add(token.replace(/\.$/, ""), index);
+      if (token.endsWith(".")) flush("");
+    } else if (TO_PLACE.has(word)) flush(token);
     else if (NEGATION.has(word)) {
       flush("");
       negated = true;
     } else if (/\p{L}{3,}\.$/u.test(token)) {
       // The end of a sentence, not "Q.".
-      tokens.push(token.slice(0, -1));
+      add(token.slice(0, -1), index);
       flush("");
-    } else tokens.push(token);
+    } else add(token, index);
   }
   flush("");
   return { phrases, negated };
@@ -144,12 +206,15 @@ export const readSentence = ({
   today,
   roster,
   jobs,
+  spoken = false,
 }: {
   text: string;
   /** Her phone's date, like the form's own day buttons. */
   today: string;
   roster: RosterMember[];
   jobs: RunningJob[];
+  /** From speech recognition, where "Nam" and "Năm" are easily mixed up. */
+  spoken?: boolean;
 }): SentenceReading => {
   const jobWords = new Map(
     jobs.map((job) => [
@@ -157,6 +222,12 @@ export const readSentence = ({
       new Set(words(`${job.name} ${job.location_name} ${job.address}`)),
     ])
   );
+  // The same words are looked up many times while the sentence is taken apart.
+  const looked = new Map<string, ReturnType<typeof matchPlace>>();
+  const findPlace = (said: string) => {
+    if (!looked.has(said)) looked.set(said, matchPlace(said, jobs));
+    return looked.get(said) ?? null;
+  };
   const isSite = (word: string) =>
     [...jobWords.values()].some((all) => all.has(normalizeSearch(word)));
   const isPerson = (word: string) => matchPerson(word, roster) !== null;
@@ -182,7 +253,22 @@ export const readSentence = ({
     );
     if (!/^(?:tới|đem|đếm)$/i.test(said)) note({ at: match.index, text: said });
   }
-  const day = takeDay(sentence, today, { isPerson, isSite }, until_done);
+  const lengths = takeLengths(sentence);
+  const start = takeDay(
+    sentence,
+    today,
+    { isPerson, isSite },
+    until_done || lengths.length > 0
+  );
+  const day =
+    lengths.length === 0
+      ? start
+      : {
+          text: [start, ...lengths]
+            .flatMap((said) => said?.text ?? [])
+            .join(", "),
+          date: null,
+        };
   sentence.take(FLOOR).forEach(note);
   sentence.take(CLOCK).forEach(note);
   sentence
@@ -193,12 +279,36 @@ export const readSentence = ({
 
   const { phrases, negated } = phrasesOf(sentence.source, isExactName);
   const people: Match[] = [];
-  const places: { text: string; site: string; peopleBefore: number }[] = [];
-  const unknown: string[] = [];
+  const places: {
+    text: string;
+    site: string;
+    peopleBefore: number;
+    led: Led;
+    at: number;
+    end: number;
+  }[] = [];
+  // People named straight after a site, with the certainty they'd have alone.
+  const afterSite = new Map<Match, boolean>();
+  const withSite = new Set<Match>();
+  // "Hùng Năm sáu ngày": five to six days, or Năm for six.
+  const unknown = lengths
+    .filter(
+      ({ days, text: said }) =>
+        days === null && said.split(/[\s,–-]+/).some(isExactName)
+    )
+    .map(({ text: said }) => said);
+
+  /** "Bitexco" in "Bitexco lấy đồ": the longest start that is surely a site. */
+  const siteStart = (tokens: string[]): number => {
+    let size = Math.min(tokens.length, MAX_SITE_WORDS);
+    while (size > 0 && !findPlace(tokens.slice(0, size).join(" "))?.certain)
+      size--;
+    return size;
+  };
 
   /** The names at the start of a phrase, and what follows them. */
   const takePeople = (text: string): { found: Match[]; rest: string } => {
-    const site = matchPlace(text, jobs);
+    const site = findPlace(text);
     // Words of the sites this phrase may mean: "Nam" in "Nam Kỳ Khởi Nghĩa".
     const inSite = (name: string) =>
       (site?.options ?? []).some((id) =>
@@ -211,7 +321,12 @@ export const readSentence = ({
       if (parts.length > 1 && parts.every(isPerson)) return false;
       if (
         ALSO_A_WORD.has(normalizeSearch(name)) &&
-        (person.text === name || !isExactName(name))
+        (person.text === name || !isExactName(name)) &&
+        !(
+          isAccented(name) &&
+          isExactName(name) &&
+          !ALSO_A_WORD_ACCENTED.has(name)
+        )
       )
         return false;
       if (alone) return !site?.certain;
@@ -232,52 +347,73 @@ export const readSentence = ({
       const lead = whole ? null : splitLeadingName(rest, roster);
       const person = whole ?? lead?.person;
       if (!person) break;
+      // "an phú plaza khoa" is the building, "an phú mỹ hưng" is An and Phú Mỹ
+      // Hưng: what explains more of the words wins.
+      if (lead && isSite(rest.split(/\s+/)[0])) {
+        const asSite = siteStart(rest.split(/\s+/));
+        const nameSize = person.text.split(/\s+/).length;
+        const asPerson = nameSize + siteStart(lead.rest.split(/\s+/));
+        if (asSite > nameSize && asSite >= asPerson) break;
+      }
       const alone = whole !== null && found.length === 0;
-      found.push({
-        ...person,
-        certain: person.certain && isOnePerson(person, alone),
-      });
+      const sure = person.certain && isOnePerson(person, alone);
+      const one = { ...person, certain: sure };
+      found.push(spoken ? asHeard(one, roster) : one);
       rest = lead ? trimmed(withoutHonorific(lead.rest)) : "";
     }
     return { found, rest };
   };
 
-  /** "Bitexco" in "Bitexco lấy đồ": the longest start that is surely a site. */
-  const siteStart = (tokens: string[]): number => {
-    let size = tokens.length;
-    while (
-      size > 0 &&
-      !matchPlace(tokens.slice(0, size).join(" "), jobs)?.certain
-    )
-      size--;
-    return size;
-  };
   const isPlace = (text: string) =>
-    matchPlace(text, jobs) !== null || siteStart(text.split(/\s+/)) > 0;
+    findPlace(text) !== null || siteStart(text.split(/\s+/)) > 0;
 
-  const addPlace = (text: string) => {
-    const place = { text, site: text, peopleBefore: people.length };
+  const addPlace = (
+    text: string,
+    { at, end }: { at: number; end: number },
+    led: Led
+  ) => {
+    const peopleBefore = people.length;
+    const place = { text, site: text, peopleBefore, led, at, end };
     places.push(place);
     const tokens = text.split(/\s+/);
     const size = siteStart(tokens);
+    if (size === 0) {
+      // Two jobs at Bitexco: which one is asked, but "giùm Khoa" is not in it.
+      const known =
+        tokens
+          .slice(0, MAX_SITE_WORDS)
+          .map((_, i) => findPlace(tokens.slice(0, i + 1).join(" ")))
+          .findLast((one) => one !== null)?.options ?? [];
+      const isLeftOver = (word: string) =>
+        isExactName(bare(word)) &&
+        !known.some((id) => jobWords.get(id)?.has(normalizeSearch(word)));
+      if (known.length > 0 && tokens.some(isLeftOver)) unknown.push(text);
+    }
     if (size === 0 || size === tokens.length) return;
     place.site = tokens.slice(0, size).join(" ");
-    const { found, rest } = takePeople(
-      withoutHonorific(tokens.slice(size).join(" "))
-    );
+    const after = trimmed(tokens.slice(size).join(" ").replace(HEADCOUNT, ""));
+    const { found, rest } = takePeople(withoutHonorific(after));
     // "Bitexco Hiếu Nam", as dictation writes it. Not certain: they may as well
     // be the end of a site's name that we do not know.
-    if (found.length > 0 && !rest) {
+    const next = rest !== "" && isPlace(rest);
+    if (found.length > 0 && (!rest || next)) {
       place.text = place.site;
-      people.push(...found.map((one) => ({ ...one, certain: false })));
-    }
+      for (const { certain, ...one } of found) {
+        const person = { ...one, certain: false };
+        afterSite.set(person, certain);
+        people.push(person);
+      }
+      // "Vincom Hiếu Bitexco Tú", with no comma to say whose Hiếu is.
+      if (next) addPlace(rest, { at, end }, Led.NOTHING);
+    } else if (after.split(/\s+/).some((word) => isExactName(bare(word))))
+      unknown.push(after);
   };
 
   for (const [i, phrase] of phrases.entries()) {
     if (phrase.nowhere) {
       const next = phrases[i + 1]?.text ?? "";
       const isNextPlace =
-        matchPlace(next, jobs)?.certain ||
+        findPlace(next)?.certain ||
         (isPlace(next) && !isPerson(next) && !splitLeadingName(next, roster));
       // "ở tầng 5 Bitexco": only the floor stood between.
       if (phrase.nowhere === "cut" && isNextPlace) continue;
@@ -294,8 +430,8 @@ export const readSentence = ({
     if (phrase.toPlace) {
       const person = matchPerson(withoutHonorific(phrase.text), roster);
       // "qua anh Tư": to a person, not a site we can name.
-      if (person && !matchPlace(phrase.text, jobs)) unknown.push(phrase.text);
-      else addPlace(phrase.text);
+      if (person && !findPlace(phrase.text)) unknown.push(phrase.text);
+      else addPlace(phrase.text, phrase, Led.VERB);
       continue;
     }
 
@@ -312,8 +448,17 @@ export const readSentence = ({
     const { found, rest } = takePeople(text);
     const toSite = rest !== "" && isPlace(rest);
     if (rest && !toSite) for (const person of found) person.certain = false;
+    const isWithSite =
+      last !== undefined &&
+      phrase.joined &&
+      (people.length === last.peopleBefore || withSite.has(people.at(-1)!));
+    if (isWithSite) found.forEach((person) => withSite.add(person));
     people.push(...found);
-    if (toSite) addPlace(rest);
+    if (toSite) {
+      // "mai Vincom": a worker called Mai, or tomorrow.
+      const isLed = found.some(({ certain }) => certain);
+      addPlace(rest, phrase, isLed ? Led.NAMES : Led.NOTHING);
+    }
     // "1 thợ mới" is read as a whole or not at all.
     else if (found.length === 0) unknown.push(phrase.text);
     else if (rest && !saysNothing(rest)) unknown.push(rest);
@@ -323,10 +468,8 @@ export const readSentence = ({
     [said, ...floors.map((floor) => floor.text)].join(" ");
   const joined = places.map(({ text: said }) => said).join(", ");
   const site = places.map((one) => one.site).join(", ");
-  const place = site ? matchPlace(withFloors(site), jobs) : null;
-  const options = places.map(
-    (one) => matchPlace(one.site, jobs)?.options ?? []
-  );
+  const place = site ? findPlace(withFloors(site)) : null;
+  const options = places.map((one) => findPlace(one.site)?.options ?? []);
   const samePlace =
     places.every(({ text: said }) => said === places[0].text) ||
     // "Vincom, Đồng Khởi": two halves of one name, with nobody in between.
@@ -334,18 +477,83 @@ export const readSentence = ({
       places.every((one) => one.peopleBefore === places[0].peopleBefore));
   const many_places = places.length > 1 && !samePlace;
 
+  const setOfFloors = (said: typeof floors) =>
+    [
+      ...new Set(said.map(({ text: floor }) => floor.trim().toLowerCase())),
+    ].join(", ");
+  const lengthOf = (said: Length[]): SiteGroup["length"] =>
+    said.length === 0
+      ? null
+      : {
+          text: said.map(({ text: length }) => length).join(", "),
+          days:
+            new Set(said.map(({ days }) => days)).size === 1
+              ? said[0].days
+              : null,
+        };
+  const asked = (group: Match[]) =>
+    negated ? group.map((person) => ({ ...person, certain: false })) : group;
+  // One site, also when named in two halves: everybody goes there.
+  const isOneSite =
+    places.length <= 1 ||
+    (!many_places && places.some(({ text: said }) => said !== places[0].text));
+  const oneSite = (): SiteGroup[] =>
+    people.length === 0 && !joined
+      ? []
+      : [
+          {
+            place: joined
+              ? {
+                  text: joined,
+                  options: (place?.options ?? []).slice(0, MAX_SITES),
+                  certain: place?.certain ?? false,
+                }
+              : null,
+            people: asked(distinct(people)),
+            length: lengthOf(lengths),
+            floor: setOfFloors(floors),
+          },
+        ];
+  const eachSite = (): SiteGroup[] => {
+    // A floor belongs to the nearest site, a length to the site before it.
+    const gap = (one: (typeof places)[number], at: number) =>
+      Math.max(one.at - at, at - one.end);
+    const nearest = (at: number) =>
+      places.reduce((best, one) => (gap(one, at) < gap(best, at) ? one : best));
+    const siteBefore = (at: number) =>
+      places.findLast((one) => one.at < at) ?? places[0];
+    const mentions = places.map((one) => {
+      const ownFloors = floors.filter(({ at }) => nearest(at) === one);
+      const said = [one.site, ...ownFloors.map((floor) => floor.text)].join(
+        " "
+      );
+      const found = findPlace(said);
+      return {
+        ...one,
+        key: found?.certain ? `${found.options[0]}` : normalizeSearch(said),
+        found,
+        floors: ownFloors,
+        lengths: lengths.filter(({ at }) => siteBefore(at) === one),
+      };
+    });
+    return groupBySite(mentions, people, afterSite, withSite).map((group) => ({
+      place: {
+        text: group.places[0].text,
+        options: (group.places[0].found?.options ?? []).slice(0, MAX_SITES),
+        certain: group.places[0].found?.certain ?? false,
+      },
+      people: asked(group.people),
+      length: lengthOf(group.places.flatMap((one) => one.lengths)),
+      floor: setOfFloors(group.places.flatMap((one) => one.floors)),
+    }));
+  };
+  const groups = isOneSite ? oneSite() : eachSite();
+
   return {
-    people: people
-      .filter(
-        (person, i) =>
-          people.findIndex(
-            (other) => other.options.join() === person.options.join()
-          ) === i
-      )
-      .map((person) => ({
-        ...person,
-        certain: person.certain && !many_places && !negated,
-      })),
+    people: distinct(people).map((person) => ({
+      ...person,
+      certain: person.certain && !many_places && !negated,
+    })),
     place: joined
       ? {
           text: joined,
@@ -359,5 +567,7 @@ export const readSentence = ({
     until_done,
     note: [...new Set(noted.map(({ text: said }) => said))].join(", "),
     unknown,
+    groups,
+    start,
   };
 };
