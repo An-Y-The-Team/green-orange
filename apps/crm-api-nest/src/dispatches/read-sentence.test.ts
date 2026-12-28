@@ -587,6 +587,109 @@ describe("several sites", () => {
     });
   });
 
+  describe("spoken: sites written as they sound", () => {
+    const jobs = [
+      ...SITES,
+      job(23, "Vệ sinh", "Landmark 81"),
+      job(24, "Vệ sinh", "Pearl Plaza"),
+      job(25, "Vệ sinh", "Golden River"),
+      job(26, "Vệ sinh", "Phú Mỹ Hưng"),
+      job(27, "Vệ sinh", "Bến Thành"),
+    ];
+    const site = (text: string, spoken = true) =>
+      readSentence({ text, today: TODAY, roster: ROSTER, jobs, spoken })
+        .groups[0]?.place;
+
+    test.each([
+      ["hiếu qua vin com chiều nay", 20],
+      ["hiếu qua vịnh com", 20],
+      ["hiếu quà bi tếch cô", 21],
+      ["HIẾU QUA LÓT TE", 22],
+      ["hiếu qua lan mark ba ngày", 23],
+      ["hiếu qua phủ mị hưng", 26],
+    ])("the same sounds are that site: %s", (text, id) => {
+      expect(site(text)).toMatchObject({ options: [id], certain: true });
+    });
+
+    test.each([
+      ["hiếu qua vịnh công", 20],
+      ["hiếu qua bi tết cô", 21],
+      ["hiếu qua len mắt", 23],
+      ["hiếu qua pơn plaza", 24],
+      ["hiếu qua bến plaza", 24], // not Bến Thành
+    ])("nearly the same is a question: %s", (text, id) => {
+      const place = site(text);
+      expect(place?.options[0]).toBe(id);
+      expect(place?.certain).toBe(false);
+    });
+
+    test("another building is not guessed for sure", () => {
+      expect(site("hiếu qua river size")?.certain).toBe(false);
+      expect(site("hiếu về hưng")?.certain).toBe(false);
+      expect(site("hiếu qua hòa bình")?.options).toEqual([]);
+      expect(site("hiếu qua nhà chị lan")?.options).toEqual([]);
+    });
+
+    test("two jobs that sound the same are both offered", () => {
+      const twins = [
+        job(30, "Kính", "Minh Khan"),
+        job(31, "Kính", "Minh Khang"),
+      ];
+      const [group] = readSentence({
+        text: "hiếu qua minh khăng",
+        today: TODAY,
+        roster: ROSTER,
+        jobs: twins,
+        spoken: true,
+      }).groups;
+      expect(group.place?.options.toSorted()).toEqual([30, 31]);
+      expect(group.place?.certain).toBe(false);
+    });
+
+    test("each worker to their own site, workers and floors as before", () => {
+      const read = readSentence({
+        text: "hiếu qua vin com tầng 5 ba ngày tú qua bi tếch cô khoa ở lại lót te",
+        today: TODAY,
+        roster: ROSTER,
+        jobs,
+        spoken: true,
+      });
+      expect(
+        read.groups.map(({ place, people, length, floor }) => [
+          place?.options[0],
+          people.map(({ options }) => options[0]),
+          length?.days ?? null,
+          floor,
+        ])
+      ).toEqual([
+        [20, [1], 3, "tầng 5"],
+        [21, [3], null, ""],
+        [22, [6], null, ""],
+      ]);
+    });
+
+    test("“khoa” before a site may be a misheard “qua”", () => {
+      const said = { today: TODAY, roster: ROSTER, jobs, spoken: true };
+      const people = (text: string) =>
+        readSentence({ text, ...said }).groups[0].people.map((one) => [
+          one.options[0],
+          one.certain,
+        ]);
+      expect(people("tú khoa bitexco")).toEqual([
+        [3, true],
+        [6, false],
+      ]);
+      expect(people("tú khoa qua bitexco")).toEqual([
+        [3, true],
+        [6, true],
+      ]);
+    });
+
+    test("typed text is not guessed at", () => {
+      expect(site("Hiếu qua vin com", false)?.options).toEqual([]);
+    });
+  });
+
   describe("spoken: tones are often misheard", () => {
     const roster = [...ROSTER, { id: 9, name: "Lê Văn Năm" }];
 

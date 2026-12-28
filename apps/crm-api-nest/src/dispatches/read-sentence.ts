@@ -8,10 +8,12 @@ import {
   floorsOf,
   matchPerson,
   matchPlace,
+  placeWords,
   splitLeadingName,
   withoutHonorific,
   words,
 } from "../common/match-names";
+import { type Heard, placesBySound, soundOf } from "../common/sounds-like";
 import { Led, distinct, groupBySite } from "./group-by-site";
 import {
   type DayReading,
@@ -60,6 +62,7 @@ export interface SiteGroup {
 }
 
 const MAX_SITES = 3;
+const HEARD_QUA = /(?<!\p{L})qu[àáảãạ](?!\p{L})/giu;
 // Words in a site's name. Without a limit a long sentence takes seconds.
 const MAX_SITE_WORDS = 12;
 
@@ -223,9 +226,22 @@ export const readSentence = ({
     ])
   );
   // The same words are looked up many times while the sentence is taken apart.
-  const looked = new Map<string, ReturnType<typeof matchPlace>>();
+  const looked = new Map<string, (Match & Partial<Heard>) | null>();
+  const bySound = spoken ? placesBySound(jobs) : null;
+  const lookUp = (said: string) => {
+    const written = matchPlace(said, jobs);
+    const heard = bySound?.(said);
+    if (!heard) return written;
+    // "minh khang" may be Minh Khan, when the CRM has both.
+    const hasTwin = heard.difference === 0 && !heard.certain;
+    if (written?.certain && !hasTwin) return written;
+    const options = [
+      ...new Set([...heard.options, ...(written?.options ?? [])]),
+    ];
+    return { ...heard, options };
+  };
   const findPlace = (said: string) => {
-    if (!looked.has(said)) looked.set(said, matchPlace(said, jobs));
+    if (!looked.has(said)) looked.set(said, lookUp(said));
     return looked.get(said) ?? null;
   };
   const isSite = (word: string) =>
@@ -239,7 +255,10 @@ export const readSentence = ({
   /** With the same accents: "Đừng" is not Dũng. */
   const isExactName = (word: string) => names.has(word.toLowerCase());
 
-  const sentence = new Sentence(text);
+  // "quà Bitexco", "quá Lotte": heard, it is always "qua".
+  const sentence = new Sentence(
+    spoken ? text.normalize("NFC").replace(HEARD_QUA, "qua") : text
+  );
   const until_done = sentence.take(UNTIL_DONE).length > 0;
   // Before the day: "chiều nay" and "tối mai" give both a time and a day.
   const noted: { at: number; text: string }[] = [];
@@ -284,6 +303,8 @@ export const readSentence = ({
     site: string;
     peopleBefore: number;
     led: Led;
+    /** Not how any building's name starts: it may be another one. */
+    doubtful?: boolean;
     at: number;
     end: number;
   }[] = [];
@@ -304,6 +325,13 @@ export const readSentence = ({
     while (size > 0 && !findPlace(tokens.slice(0, size).join(" "))?.certain)
       size--;
     return size;
+  };
+
+  const startsSite = (said: string) => {
+    const sound = soundOf(placeWords(said));
+    return jobs.some(({ location_name }) =>
+      soundOf(placeWords(location_name)).startsWith(sound)
+    );
   };
 
   /** The names at the start of a phrase, and what follows them. */
@@ -364,8 +392,28 @@ export const readSentence = ({
     return { found, rest };
   };
 
-  const isPlace = (text: string) =>
-    findPlace(text) !== null || siteStart(text.split(/\s+/)) > 0;
+  /** "vịnh cấm" in "vịnh cấm Hiếu Nam": the start that sounds most like a site. */
+  const heardStart = (tokens: string[]): number => {
+    if (!spoken) return 0;
+    let best = { size: 0, off: Infinity };
+    for (
+      let size = 1;
+      size <= Math.min(tokens.length, MAX_SITE_WORDS);
+      size++
+    ) {
+      const off = findPlace(tokens.slice(0, size).join(" "))?.difference;
+      if (off !== undefined && off <= best.off) best = { size, off };
+    }
+    return best.size;
+  };
+  const isPlace = (text: string) => {
+    const tokens = text.split(/\s+/);
+    return (
+      findPlace(text) !== null ||
+      siteStart(tokens) > 0 ||
+      heardStart(tokens) > 0
+    );
+  };
 
   const addPlace = (
     text: string,
@@ -373,10 +421,25 @@ export const readSentence = ({
     led: Led
   ) => {
     const peopleBefore = people.length;
-    const place = { text, site: text, peopleBefore, led, at, end };
+    const place: (typeof places)[number] = {
+      text,
+      site: text,
+      peopleBefore,
+      led,
+      at,
+      end,
+    };
     places.push(place);
     const tokens = text.split(/\s+/);
-    const size = siteStart(tokens);
+    const sure = siteStart(tokens);
+    const heard = heardStart(tokens);
+    const siteOf = (size: number) =>
+      findPlace(tokens.slice(0, size).join(" "))?.options[0];
+    // "bến plaza" is more likely Pearl Plaza than Bến Thành: ask.
+    const size =
+      heard > sure && (sure === 0 || siteOf(heard) !== siteOf(sure))
+        ? heard
+        : sure;
     if (size === 0) {
       // Two jobs at Bitexco: which one is asked, but "giùm Khoa" is not in it.
       const known =
@@ -389,8 +452,11 @@ export const readSentence = ({
         !known.some((id) => jobWords.get(id)?.has(normalizeSearch(word)));
       if (known.length > 0 && tokens.some(isLeftOver)) unknown.push(text);
     }
-    if (size === 0 || size === tokens.length) return;
+    if (size === 0) return;
     place.site = tokens.slice(0, size).join(" ");
+    // "river size" is not Golden River: only the start of a name may stand alone.
+    place.doubtful = spoken && !startsSite(place.site);
+    if (size === tokens.length) return;
     const after = trimmed(tokens.slice(size).join(" ").replace(HEADCOUNT, ""));
     const { found, rest } = takePeople(withoutHonorific(after));
     // "Bitexco Hiếu Nam", as dictation writes it. Not certain: they may as well
@@ -405,7 +471,9 @@ export const readSentence = ({
       }
       // "Vincom Hiếu Bitexco Tú", with no comma to say whose Hiếu is.
       if (next) addPlace(rest, { at, end }, Led.NOTHING);
-    } else if (after.split(/\s+/).some((word) => isExactName(bare(word))))
+      return;
+    }
+    if (after.split(/\s+/).some((word) => isExactName(bare(word))))
       unknown.push(after);
   };
 
@@ -448,6 +516,10 @@ export const readSentence = ({
     const { found, rest } = takePeople(text);
     const toSite = rest !== "" && isPlace(rest);
     if (rest && !toSite) for (const person of found) person.certain = false;
+    // "Tú khoa Bitexco" is how "Tú qua Bitexco" is misheard.
+    const before = found.at(-1);
+    if (spoken && toSite && before && normalizeSearch(before.text) === "khoa")
+      before.certain = false;
     const isWithSite =
       last !== undefined &&
       phrase.joined &&
@@ -506,7 +578,9 @@ export const readSentence = ({
               ? {
                   text: joined,
                   options: (place?.options ?? []).slice(0, MAX_SITES),
-                  certain: place?.certain ?? false,
+                  certain:
+                    (place?.certain ?? false) &&
+                    !places.some(({ doubtful }) => doubtful),
                 }
               : null,
             people: asked(distinct(people)),
@@ -540,7 +614,9 @@ export const readSentence = ({
       place: {
         text: group.places[0].text,
         options: (group.places[0].found?.options ?? []).slice(0, MAX_SITES),
-        certain: group.places[0].found?.certain ?? false,
+        certain:
+          (group.places[0].found?.certain ?? false) &&
+          !group.places.some(({ doubtful }) => doubtful),
       },
       people: asked(group.people),
       length: lengthOf(group.places.flatMap((one) => one.lengths)),
