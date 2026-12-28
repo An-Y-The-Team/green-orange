@@ -11,7 +11,7 @@ import {
   withoutHonorific,
   words,
 } from "../common/match-names";
-import { type DayReading, Sentence, takeDay } from "./read-day";
+import { type DayReading, Sentence, isAccented, takeDay } from "./read-day";
 
 // "Hiếu với Nam qua Vincom Đồng Khởi chiều nay" → the fields of "Giao việc".
 // It fills a form she then checks, so it may miss things but must never be
@@ -55,6 +55,12 @@ const JOINER = list("và va với voi cùng cung vs rồi");
 const NEGATION = list(
   "khỏi đừng không khong nghỉ nghi hủy huỷ thôi thoi bỏ thay đổi trừ"
 );
+// Without accents "dung" is "đừng" or Dũng, "huy" is "hủy" or Huy.
+const MAYBE_NEGATION = list("dung huy khoi khong nghi thoi bo tru thay doi");
+// Names that are also everyday words: "từ", "bảo" (tell), "sơn" (paint).
+const ALSO_A_WORD = list("mai bao tu sang toi den lam son cong hoan");
+// "đi với Nam", "đi làm" say nothing about where; "về", "ở nhà" do.
+const NO_PLACE_NEEDED = list("đi di làm");
 const LEADING = list(
   "cho kêu keu nhờ nho gọi goi nhắn nhan để de thằng bé ông tụi nhóm em"
 );
@@ -83,14 +89,27 @@ const saysNothing = (text: string) =>
   words(text).every((word) => FILLER.has(word));
 
 /** The sentence as phrases, each knowing whether "qua / ở / tới" leads to it. */
-const phrasesOf = (source: string, isPerson: (word: string) => boolean) => {
-  const phrases: { text: string; toPlace: boolean }[] = [];
+const phrasesOf = (source: string, isExactName: (word: string) => boolean) => {
+  // `nowhere`: "về", "ở nhà". A place word with no place after it.
+  const phrases: {
+    text: string;
+    toPlace: boolean;
+    nowhere?: "cut" | "end";
+  }[] = [];
+  const plain = !isAccented(source);
   let tokens: string[] = [];
-  let toPlace = false;
+  let toPlace = "";
   let negated = false;
-  const flush = (next: boolean) => {
+  const flush = (next: string, end = "") => {
     const text = trimmed(tokens.join(" "));
-    if (text) phrases.push({ text, toPlace });
+    const usable = text !== "" && !(toPlace && saysNothing(text));
+    if (usable) phrases.push({ text, toPlace: toPlace !== "" });
+    else if (toPlace && !(next && !text) && !NO_PLACE_NEEDED.has(bare(toPlace)))
+      phrases.push({
+        text: `${toPlace} ${text}`.trim(),
+        toPlace: true,
+        nowhere: end === "\n" ? "cut" : "end",
+      });
     tokens = [];
     toPlace = next;
   };
@@ -101,20 +120,22 @@ const phrasesOf = (source: string, isPerson: (word: string) => boolean) => {
       /^\p{Lu}/u.test(token) &&
       tokens.every((before) => LEADING.has(bare(before))) &&
       !toPlace &&
-      isPerson(word);
-    if (!/[\p{L}\p{N}]/u.test(token) || JOINER.has(word)) flush(false);
+      isExactName(word);
+    if (!toPlace && MAYBE_NEGATION.has(word) && (plain || !isExactName(word)))
+      negated = true;
+    if (!/[\p{L}\p{N}]/u.test(token) || JOINER.has(word)) flush("", token);
     else if (isName) tokens.push(token);
-    else if (TO_PLACE.has(word)) flush(true);
+    else if (TO_PLACE.has(word)) flush(token);
     else if (NEGATION.has(word)) {
-      flush(false);
+      flush("");
       negated = true;
     } else if (/\p{L}{3,}\.$/u.test(token)) {
       // The end of a sentence, not "Q.".
       tokens.push(token.slice(0, -1));
-      flush(false);
+      flush("");
     } else tokens.push(token);
   }
-  flush(false);
+  flush("");
   return { phrases, negated };
 };
 
@@ -139,6 +160,13 @@ export const readSentence = ({
   const isSite = (word: string) =>
     [...jobWords.values()].some((all) => all.has(normalizeSearch(word)));
   const isPerson = (word: string) => matchPerson(word, roster) !== null;
+  const names = new Set(
+    roster.map(({ name }) =>
+      name.normalize("NFC").trim().toLowerCase().split(/\s+/).at(-1)
+    )
+  );
+  /** With the same accents: "Đừng" is not Dũng. */
+  const isExactName = (word: string) => names.has(word.toLowerCase());
 
   const sentence = new Sentence(text);
   const until_done = sentence.take(UNTIL_DONE).length > 0;
@@ -163,7 +191,7 @@ export const readSentence = ({
   noted.sort((a, b) => a.at - b.at);
   const floors = noted.filter(({ text: said }) => floorsOf(said).length > 0);
 
-  const { phrases, negated } = phrasesOf(sentence.source, isPerson);
+  const { phrases, negated } = phrasesOf(sentence.source, isExactName);
   const people: Match[] = [];
   const places: { text: string; site: string; peopleBefore: number }[] = [];
   const unknown: string[] = [];
@@ -181,6 +209,11 @@ export const readSentence = ({
       const parts = person.text.split(/\s+/);
       // "Hoàng Nam" is one person, or Hoàng and Nam.
       if (parts.length > 1 && parts.every(isPerson)) return false;
+      if (
+        ALSO_A_WORD.has(normalizeSearch(name)) &&
+        (person.text === name || !isExactName(name))
+      )
+        return false;
       if (alone) return !site?.certain;
       // "mai Hiếu", "bảo Hiếu", "Sang Bitexco": a name, or an ordinary word.
       return (
@@ -240,13 +273,25 @@ export const readSentence = ({
     }
   };
 
-  for (const phrase of phrases) {
+  for (const [i, phrase] of phrases.entries()) {
+    if (phrase.nowhere) {
+      const next = phrases[i + 1]?.text ?? "";
+      const isNextPlace =
+        matchPlace(next, jobs)?.certain ||
+        (isPlace(next) && !isPerson(next) && !splitLeadingName(next, roster));
+      // "ở tầng 5 Bitexco": only the floor stood between.
+      if (phrase.nowhere === "cut" && isNextPlace) continue;
+      // "Hiếu về, Nam ở nhà": they may be the ones who stay.
+      unknown.push(phrase.text);
+      for (const person of people.slice(places.at(-1)?.peopleBefore ?? 0))
+        person.certain = false;
+      continue;
+    }
     if (SAME_AS_BEFORE.test(phrase.text)) {
       unknown.push(phrase.text);
       continue;
     }
     if (phrase.toPlace) {
-      if (saysNothing(phrase.text)) continue;
       const person = matchPerson(withoutHonorific(phrase.text), roster);
       // "qua anh Tư": to a person, not a site we can name.
       if (person && !matchPlace(phrase.text, jobs)) unknown.push(phrase.text);

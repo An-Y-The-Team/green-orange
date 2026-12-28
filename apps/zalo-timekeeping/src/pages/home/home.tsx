@@ -209,14 +209,24 @@ export function HomePage({
     );
   }
 
+  const remedyLink = (
+    <button type="button" className="btn link" onClick={openBlankRemedy}>
+      Báo quên chấm công
+    </button>
+  );
+
   if (projects.length === 0) {
     return (
       <div className="screen-message">
+        {flashLine}
         <p>
-          Bạn chưa được phân công vào công trình nào. Báo văn phòng để được phân
-          công.
+          Hôm nay bạn chưa được phân công vào công trình nào. Báo văn phòng để
+          được phân công.
         </p>
-        <nav className="link-row">{historyLink}</nav>
+        <nav className="link-row">
+          {remedyLink}
+          {historyLink}
+        </nav>
       </div>
     );
   }
@@ -268,9 +278,7 @@ export function HomePage({
       {errorLine}
 
       <nav className="link-row">
-        <button type="button" className="btn link" onClick={openBlankRemedy}>
-          Báo quên chấm công
-        </button>
+        {remedyLink}
         {historyLink}
       </nav>
     </div>

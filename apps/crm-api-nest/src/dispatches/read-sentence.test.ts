@@ -100,15 +100,47 @@ describe("which day", () => {
     ["thu nam Hiếu qua Bitexco"],
     ["hôm qua Hiếu qua Bitexco"],
     ["Hiếu qua Bitexco 3 ngày"],
+    ["mai Hiếu qua Bitexco 2 tuần"],
+    ["Hiếu qua Bitexco tuần này"],
+    ["Hiếu qua Bitexco hết tuần"],
+    ["Hiếu qua Bitexco tới mai"],
+    ["Hiếu qua Bitexco trước thứ 6"],
+    ["Hiếu qua Bitexco sau thứ 4"],
+    ["Hiếu qua Bitexco đến hết thứ 6"],
+    ["Hiếu qua Bitexco 29-30/12"],
+    ["Hiếu qua Bitexco 29 và 30/12"],
+    ["Hiếu qua Bitexco ngày 29-30"],
+    ["Hiếu qua Bitexco 29/12 đến 31/12"],
+    ["Hiếu qua Bitexco 29-12"],
+    ["Hiếu qua Bitexco 29.12"],
+    ["Hiếu qua Bitexco 25/12"],
+    ["Hiếu qua Bitexco 5 tháng 1"],
+    ["mùng 5 Hiếu qua Bitexco"],
   ])("not settled by the words: %s", (text) => {
     expect(dateIn(text)).toBeNull();
+    expect(read(text).place?.text ?? "Bitexco").toBe("Bitexco");
+  });
+
+  test.each([
+    ["29/12 cho Hiếu qua Bitexco"],
+    ["Hiếu 29/12 ở Bitexco"],
+    ["Hiếu qua Bitexco tầng 5, 29/12"],
+    ["Hiếu qua Bitexco ngày 29, 2 người"],
+  ])("a firm date stays firm: %s", (text) => {
+    expect(dateIn(text)).toBe("2026-12-29");
+  });
+
+  test.each([
+    ["Hiếu qua 9-11 Lê Lợi", "9-11 Lê Lợi"],
+    ["Hiếu qua hẻm 12/7, quận 3", "hẻm 12/7, quận 3"],
+  ])("a house number is not a day: %s", (text, place) => {
+    expect(read(text)).toMatchObject({ day: null, place: { text: place } });
   });
 
   test("no day named, and things that only look like one", () => {
     expect(read("Hiếu qua Bitexco").day).toBeNull();
     expect(read("Hiếu qua 12/1 Lê Duẩn").day).toBeNull();
     expect(read("Hiếu qua 12/1 Lê Duẩn").place?.text).toBe("12/1 Lê Duẩn");
-    expect(read("tuần này Hiếu qua Bitexco").day).toBeNull();
   });
 
   test("tuần sau on a Sunday is not settled", () => {
@@ -150,6 +182,46 @@ describe("who", () => {
     expect(ticked("Nam Kỳ Khởi Nghĩa: Hiếu")).toEqual([1]);
     expect(ticked("An Phú: Hiếu")).toEqual([1]);
     expect(ticked("An Khánh, Hiếu")).toEqual([1]);
+  });
+
+  test.each([
+    ["Mai Hiếu qua Bitexco, Nam ở nhà", [1], "ở nhà"],
+    ["Hiếu về, mai Nam qua Bitexco", [2], "về"],
+    ["Hiếu về mai Nam qua Bitexco", [2], "về"],
+    ["Hiếu về rồi Nam qua Bitexco", [2], "về"],
+  ])("who stays behind is asked about: %s", (text, ids, word) => {
+    expect(ticked(text)).toEqual(ids);
+    expect(read(text).unknown).toEqual([word]);
+  });
+
+  test("a place word with the place further on is not a warning", () => {
+    for (const text of [
+      "Hiếu đi với Nam qua Bitexco",
+      "Hiếu Nam đi làm ở tầng 5 Bitexco",
+    ]) {
+      expect(ticked(text)).toEqual([1, 2]);
+      expect(read(text).unknown).toEqual([]);
+    }
+  });
+
+  test("an order not to go is not a worker called Dũng or Huy", () => {
+    const roster = [
+      ...ROSTER,
+      { id: 9, name: "Đỗ Tiến Dũng" },
+      { id: 10, name: "Võ Quang Huy" },
+    ];
+    expect(ticked("Đừng cho Hiếu qua Bitexco mai", roster)).toEqual([]);
+    expect(ticked("Hủy Hiếu qua Bitexco mai", roster)).toEqual([]);
+    expect(ticked("dung cho hieu qua bitexco mai", roster)).toEqual([]);
+    expect(ticked("Dũng với Huy qua Bitexco mai", roster)).toEqual([9, 10]);
+  });
+
+  test("an everyday word that is also a name is asked about", () => {
+    const roster = [...ROSTER, { id: 9, name: "Lý Văn Sơn" }];
+    expect(ticked("tu mai Hiếu qua Bitexco")).toEqual([1]);
+    expect(ticked("Bao hieu qua bitexco mai")).toEqual([1]);
+    expect(ticked("Hiếu sơn ở Bitexco mai", roster)).toEqual([1]);
+    expect(ticked("Hiếu với Sơn qua Bitexco mai", roster)).toEqual([1, 9]);
   });
 
   test("a worker called Sang is not the verb sang", () => {
