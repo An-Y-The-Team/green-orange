@@ -18,10 +18,16 @@ import { todayISO } from "@/utils/today-iso/today-iso";
 
 import { createDispatch } from "../../../dispatch/actions/dispatches";
 import { DayChoice } from "../../../dispatch/enums";
-import type { Dispatch, SiteOption } from "../../../dispatch/types";
+import type {
+  Dispatch,
+  SentenceReading,
+  SiteOption,
+} from "../../../dispatch/types";
+import { readingChecks } from "../../../dispatch/utils/reading-checks/reading-checks";
 import { CrewPicker } from "./components/crew-picker/crew-picker";
 import { DayPicker } from "./components/day-picker/day-picker";
 import { SentCard } from "./components/sent-card/sent-card";
+import { SentenceBox } from "./components/sentence-box/sentence-box";
 import {
   SitePicker,
   type SiteValue,
@@ -56,6 +62,7 @@ export function AssignForm({
   const [untilDone, setUntilDone] = useState(false);
   const [note, setNote] = useState("");
   const [sent, setSent] = useState<Dispatch | null>(null);
+  const [reading, setReading] = useState<SentenceReading | null>(null);
 
   const [state, formAction] = useActionState(
     createDispatch,
@@ -95,14 +102,39 @@ export function AssignForm({
     );
   };
 
+  // A new sentence starts the form over, except a day it does not mention. The
+  // site is never chosen for her: a job missing from the CRM reads as another
+  // one with the same words, so she taps it.
+  const handleRead = (next: SentenceReading) => {
+    setReading(next);
+    setSite(null);
+    setCrewIds(next.people.filter((p) => p.certain).flatMap((p) => p.options));
+    setUntilDone(next.until_done);
+    setNote(next.note);
+    if (!next.day) return;
+    const today = todayISO();
+    const { date } = next.day;
+    // Named but unclear: no date, so she cannot send before picking one.
+    setOtherDate(date ?? "");
+    if (date === today) setDay(DayChoice.TODAY);
+    else if (date === addDays(today, 1)) setDay(DayChoice.TOMORROW);
+    else setDay(DayChoice.OTHER);
+  };
+
   // Keep the day: the next site she assigns is nearly always for the same one.
   const handleAgain = () => {
     setSent(null);
     setSite(null);
     setCrewIds([]);
     setNote("");
+    setReading(null);
     window.scrollTo({ top: 0 });
   };
+
+  // Two sites in one sentence are not the name of a new one.
+  const suggested = reading?.many_places
+    ? reading.place && { ...reading.place, text: "" }
+    : reading?.place;
 
   if (sent) return <SentCard dispatch={sent} onAgain={handleAgain} />;
 
@@ -116,8 +148,20 @@ export function AssignForm({
 
   return (
     <div className="space-y-4">
+      <Section title="Nói một câu cho nhanh">
+        <SentenceBox
+          checks={reading ? readingChecks({ reading, crew }) : []}
+          onRead={handleRead}
+        />
+      </Section>
       <Section title="1. Làm ở đâu?">
-        <SitePicker sites={sites} value={site} onChange={setSite} />
+        <SitePicker
+          key={reading?.place?.text}
+          sites={sites}
+          suggested={suggested}
+          value={site}
+          onChange={setSite}
+        />
       </Section>
       <Section title="2. Ai đi?">
         <CrewPicker

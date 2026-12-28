@@ -876,6 +876,10 @@ hands a ready message to the phone's share sheet for the Zalo group.
 - "Giao nhầm? Hủy lượt này" removes only the rows that lượt created.
 - `app/manifest.ts` + `app/apple-icon.tsx` make "Thêm vào màn hình chính" open
   `/field` full-screen.
+- **One sentence** ("Hiếu với Nam qua Vincom chiều nay", typed or dictated) fills
+  the form through `POST /dispatches/read`: rules only, no AI, nothing saved. The
+  site is always hers to tap, and whatever was unclear is listed under
+  "Kiểm tra lại".
 - NestJS only (`/dispatches`): the Python backend is being retired, and shows
   these panels empty.
 

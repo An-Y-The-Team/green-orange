@@ -78,6 +78,51 @@ test("two people to a known site: phân công, message, board, dashboard", async
   ).toBeVisible();
 });
 
+test("one sentence fills the form, the site is still hers to tap", async ({
+  page,
+  api,
+}) => {
+  const stamp = Date.now();
+  const project = await api.createProject({ name: `Lotte Cộng Hoà ${stamp}` });
+
+  await page.goto("/field/assign");
+  await page
+    .getByRole("textbox", { name: "Nói hoặc gõ một câu" })
+    .fill(`Mai cho Bảo với Tèo qua Lotte Cộng Hoà ${stamp} tầng 5 nha`);
+  await page.getByRole("button", { name: "Điền vào bên dưới" }).click();
+
+  // What it could not use is said, and nothing can be sent without the site.
+  await expect(page.getByText("Chưa hiểu: “Tèo”.")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Chọn nơi làm" })
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: /^Nơi mới: “Lotte Cộng Hoà/ })
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: `Lotte Cộng Hoà ${stamp}` })
+    .first()
+    .click();
+
+  await expect(
+    page
+      .getByRole("group", { name: "Người đi" })
+      .getByRole("button", { name: new RegExp(BAO) })
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel(/Ghi thêm/)).toHaveValue("tầng 5");
+  await page.getByRole("button", { name: "Giao 1 người" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Đã giao việc" })
+  ).toBeVisible();
+  expect(await api.assignments(project.id)).toEqual([
+    expect.objectContaining({
+      crew_member_id: 1,
+      from_date: isoDay(1),
+      to_date: isoDay(1),
+    }),
+  ]);
+});
+
 test("undo removes only what that dispatch created", async ({ page, api }) => {
   const project = await api.createProject({ name: `Hủy lượt ${Date.now()}` });
   // The office already put crew 1 there; the boss then sends the same person.
