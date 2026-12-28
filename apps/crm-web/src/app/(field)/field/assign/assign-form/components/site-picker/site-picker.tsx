@@ -8,7 +8,10 @@ import { Input } from "@yan/ui/components/input";
 
 import { fold } from "@/utils/fold/fold";
 
-import type { SiteOption } from "../../../../../dispatch/types";
+import type {
+  SentenceReading,
+  SiteOption,
+} from "../../../../../dispatch/types";
 
 /** An existing công trình, or (no id) a place she typed for the office to fill in. */
 export type SiteValue = { id?: number; name: string; detail?: string };
@@ -19,10 +22,13 @@ const ROW =
 
 export function SitePicker({
   sites,
+  suggested,
   value,
   onChange,
 }: {
   sites: SiteOption[];
+  /** From her sentence: shown first, never chosen for her. */
+  suggested?: SentenceReading["place"];
   value: SiteValue | null;
   onChange: (value: SiteValue | null) => void;
 }) {
@@ -52,8 +58,14 @@ export function SitePicker({
 
   // Every word typed must appear somewhere, in any order: "dong khoi vincom".
   const words = fold(query).split(/\s+/).filter(Boolean);
-  const matches = sites.filter((s) => words.every((w) => s.search.includes(w)));
-  const typed = query.trim();
+  const hint =
+    words.length === 0 && (suggested?.text || suggested?.options.length)
+      ? suggested
+      : undefined;
+  const matches = hint
+    ? hint.options.flatMap((id) => sites.find((s) => s.id === id) ?? [])
+    : sites.filter((s) => words.every((w) => s.search.includes(w)));
+  const typed = query.trim() || (hint?.text ?? "");
 
   return (
     <div className="space-y-2">

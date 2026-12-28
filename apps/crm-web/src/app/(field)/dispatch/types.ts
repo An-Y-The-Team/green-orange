@@ -32,6 +32,20 @@ export interface FieldBoard {
   waiting: Dispatch[];
 }
 
+/** POST /dispatches/read: what one sentence says. A suggestion, nothing is saved. */
+export interface SentenceReading {
+  /** Only `certain` people are ticked; the rest are asked about. */
+  people: { text: string; options: number[]; certain: boolean }[];
+  /** Her own words, and the công trình they may mean, best first. */
+  place: { text: string; options: number[] } | null;
+  many_places: boolean;
+  /** Null = no day named. `date` null = named, but it could be several days. */
+  day: { text: string; date: string | null } | null;
+  until_done: boolean;
+  note: string;
+  unknown: string[];
+}
+
 /** One row of the site picker, flattened so the phone gets only what it shows. */
 export interface SiteOption {
   id: number;
