@@ -21,6 +21,11 @@ export class Sentence {
     this.source = this.folded.length === nfc.length ? nfc : this.folded;
   }
 
+  cut(at: number, length: number) {
+    this.folded = blank(this.folded, at, length);
+    this.source = blank(this.source, at, length);
+  }
+
   /** Cuts every match `keep` does not refuse; a cut leaves a line break. */
   take(pattern: RegExp, keep: (found: Found) => boolean = () => true): Found[] {
     const taken: Found[] = [];
@@ -36,8 +41,7 @@ export class Sentence {
       };
       if (!keep(found)) continue;
       taken.push(found);
-      this.folded = blank(this.folded, at, text.length);
-      this.source = blank(this.source, at, text.length);
+      this.cut(at, text.length);
     }
     return taken;
   }
@@ -103,6 +107,28 @@ const SUNDAY = new RegExp(`\\bchu\\s*nhat\\b${WEEK}`, "g");
 const SHORT_WEEKDAY = /\b(?:t[2-7]|cn)\b/g;
 const FULL_DATE =
   /(?:\bngay\s+)?(?<![\d/])(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?(?![\d/])/g;
+// "29-30/12", "ngày 29 và 30": several days. "tầng 5, 29/12" is one.
+const NOT_A_DAY_BEFORE =
+  /(?:\b(?:tang|lau|quan|q|phuong|p|so|hem|kiet|nha|duong|block|khu|toa)\.?|\/)\s*$/;
+const AND = "(?:[-–,&+]|va|voi|toi|den)";
+const DATE_RANGE = new RegExp(
+  `(?:\\bngay\\s+)?(?<![\\d/])\\d{1,2}\\s*${AND}\\s*(?:ngay\\s+)?(\\d{1,2})\\/(\\d{1,2})(?:\\/(\\d{4}|\\d{2}))?(?![\\d/])`,
+  "g"
+);
+const COUNTED =
+  "(?!\\s*(?:h|g|gio|ca|nguoi|dua|tho|em|anh|buoi|lan|tieng|m2?)\\b)";
+const DAY_RANGE = new RegExp(
+  `\\bngay\\s+\\d{1,2}\\s*${AND}\\s*(?:ngay\\s+)?\\d{1,2}(?![\\d/])${COUNTED}`,
+  "g"
+);
+// "29-12" and "29.12" are a date, or two numbers.
+const LOOSE_DATE = new RegExp(
+  `(?:\\bngay\\s+)?(?<![\\d/.-])(\\d{1,2})[-.](\\d{1,2})(?![\\d/]|[.-]\\d)${COUNTED}`,
+  "g"
+);
+// "mùng 5" may be the lunar calendar.
+const LUNAR =
+  /\b(?:ngay\s+)?m[uo]ng\s+(?:\d{1,2}|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)\b/g;
 const DAY_OF_MONTH =
   /\bngay\s+(\d{1,2})(?:\s+thang\s+(\d{1,2}))?(?![\d/])(?!\s*(?:ca|nguoi|buoi|lan|tieng)\b)/g;
 const TODAY = /\b(?:(?:hom|bua|sang|trua|chieu|toi|dem)\s+)?nay\b/g;
@@ -110,11 +136,20 @@ const TOMORROW = /\b(hom|ngay|sang|trua|chieu|toi|dem)\s+mai\b/g;
 const BARE_TOMORROW = /\bmai\b/g;
 const DAY_AFTER = /\b(?:ngay\s+)?mot\b/g;
 const VAGUE =
-  /\bmai\s+mot\b|\bhom\s+qua\b|\bngay\s+kia\b|\b(?:dau|cuoi)\s+(?:tuan|thang)\b|\b(?:tuan|thang)\s+(?:sau|toi)\b|\b(?:\d{1,2}|hai|ba|may|vai)\s+ngay\b(?!\s*\d)/g;
+  /\bmai\s+mot\b|\bhom\s+qua\b|\bngay\s+kia\b|\b(?:dau|cuoi|het)\s+(?:tuan|thang)\b|\b(?:tuan|thang)\s+(?:nay|sau|toi)\b|\b(?:\d{1,2}|hai|ba|may|vai|ca|nguyen)\s+(?:ngay|tuan|thang|hom)\b(?!\s*\d)|\b\d{1,2}\s+thang\s+\d{1,2}\b/g;
 // "từ mai", "tới thứ 6": more than one day, which the words alone do not settle.
-const RANGE_BEFORE = /(?:^|\s)(?:từ|tới|đến|den|tu)\s+$/i;
+// "trước thứ 6", "sau thứ 4": not that day at all.
+const RANGE_BEFORE =
+  /(?:^|\s)(?:(?:(?:đến|tới|den|toi)\s+)?(?:hết|het)|từ|tới|đến|den|tu|trước|truoc|sau)\s+$/i;
 const HONORIFIC_BEFORE = /(?:^|\s)(?:anh|chị|chi|em|cô|co|bé|be|bà|ba)\s+$/i;
 const NOT_TODAY_BEFORE = /\b(?:tuan|thang|cho|ben|cai|trinh|toa)\s+$/;
+
+// "29/12 cho Hiếu qua…", "29/12 ở Lotte": no street starts with these.
+const AFTER_DATE = new Set(
+  "qua sang tới toi đến den ở tại tai về lên xuống ra vô vào làm lam đi di cho kêu keu nhờ nho với voi và va anh chị chi em thằng nha nhé nhe".split(
+    " "
+  )
+);
 
 const startsUpper = (text: string) => /^\s*\p{Lu}/u.test(text);
 
@@ -140,6 +175,10 @@ export const takeDay = (
       text: `${start?.[0].trim() ?? ""} ${found.text}`.trim(),
       date: range ? null : date,
     });
+    // Not left behind in the site's name. "tu" may be a worker called Tú.
+    const word = start?.[0].trim() ?? "";
+    if (start && (isAccented(word) || !isPerson(word)))
+      sentence.cut(start.index, start[0].length);
   };
 
   const current = new Date(today).getUTCDay() || 7;
@@ -161,17 +200,42 @@ export const takeDay = (
     add(found, sure ? weekday(WEEKDAYS[day], week) : null);
   }
 
-  for (const found of sentence.take(FULL_DATE, ({ text, groups, after }) => {
-    const stated = /^ngày|^ngay/i.test(text);
-    // "12/1 Lê Duẩn" is a house number unless she says "ngày".
+  // "12/1 Lê Duẩn", "hẻm 12/7" are house numbers unless she says "ngày".
+  const isDay = ({ text, before, after }: Found) => {
     const next = firstWord(after);
     const street =
       /^\s+\p{L}/u.test(after) &&
-      !/^(?:qua|sang)$/i.test(next) &&
+      !AFTER_DATE.has(next.toLowerCase()) &&
       (!isPerson(next) || isSite(next));
-    return stated || (!street && nearDate(groups, today) !== null);
+    return (
+      /^ng/i.test(text) ||
+      (!street && !NOT_A_DAY_BEFORE.test(normalizeSearch(before)))
+    );
+  };
+  for (const found of sentence.take(
+    DATE_RANGE,
+    (found) => isDay(found) && isDate(found.groups[1], found.groups[2])
+  ))
+    add(found, null);
+  for (const found of sentence.take(DAY_RANGE)) add(found, null);
+  for (const found of sentence.take(FULL_DATE, (found) => {
+    if (!isDay(found)) return false;
+    if (/^ng/i.test(found.text) || nearDate(found.groups, today)) return true;
+    // "25/12" is past: ask. "qua 12/7" is where, not when.
+    return (
+      isDate(found.groups[1], found.groups[2]) &&
+      !/(?:^|\s)(?:qua|sang|o|tai|toi|den|ben|cho)\s+$/.test(
+        normalizeSearch(found.before)
+      )
+    );
   }))
     add(found, nearDate(found.groups, today));
+  for (const found of sentence.take(
+    LOOSE_DATE,
+    (found) => isDay(found) && isDate(found.groups[1], found.groups[2])
+  ))
+    add(found, null);
+  for (const found of sentence.take(LUNAR)) add(found, null);
   for (const found of sentence.take(DAY_OF_MONTH))
     add(found, dayOfMonth(found.groups, today));
 
@@ -190,7 +254,8 @@ export const takeDay = (
   const sureTomorrow = ({ text }: Found) =>
     / mai$/.test(text) || !isName("mai");
   for (const found of sentence.take(TOMORROW, sureTomorrow))
-    add(found, plusDays(today, 1));
+    // "tới mai" is until tomorrow, "tối mai" is tomorrow night.
+    add(found, /^tới/i.test(found.text) ? null : plusDays(today, 1));
   for (const found of sentence.take(BARE_TOMORROW, (found) => {
     if (HONORIFIC_BEFORE.test(found.before)) return false; // chị Mai
     // A worker called Mai, or "Mai Chí Thọ": leave it in for the names.
@@ -225,6 +290,13 @@ export const takeDay = (
     date: dates.size === 1 ? said[0].date : null,
   };
 };
+
+/** Typed with accents, so it is not a name without them. */
+export const isAccented = (text: string) =>
+  normalizeSearch(text) !== text.toLowerCase();
+
+const isDate = (day: string, month: string) =>
+  dateOf(2028, Number(month), Number(day)) !== null;
 
 const firstWord = (text: string) => /^[\s,:-]*(\p{L}+)/u.exec(text)?.[1] ?? "";
 
