@@ -238,6 +238,10 @@ const MESSAGES: { match: RegExp; vi: (m: RegExpMatchArray) => string }[] = [
     match: /crew_member_id does not exist/i,
     vi: () => "Nhân sự không tồn tại.",
   },
+  {
+    match: /dispatch already has a project/i,
+    vi: () => "Nơi này đã được gắn công trình rồi. Tải lại trang để xem.",
+  },
   { match: /role_id does not exist/i, vi: () => "Vị trí không tồn tại." },
 
   // ── Generic, last: one-step status guards across several modules ─────────

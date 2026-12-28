@@ -1,10 +1,11 @@
 import type { Page } from "@playwright/test";
 
-import { expect, isoDay, test } from "./fixtures";
+import { displayDay, expect, isoDay, test } from "./fixtures";
 
 /**
  * "Giao việc" on the boss's phone, end to end: what she taps has to come out as
- * real phân công rows and as the line for the Zalo group. The rows are checked through the API; the Mini App itself is not driven.
+ * real phân công rows, on the office's dashboard, and as the line for the Zalo
+ * group. The rows are checked through the API; the Mini App itself is not driven.
  *
  * Seeded crew 1 and 2 are the two "working" members.
  */
@@ -69,6 +70,12 @@ test("two people to a known site: phân công, message, board, dashboard", async
     has: page.locator(`a[href="/projects/${project.id}"]`),
   });
   await expect(row.first()).toContainText("Chưa chấm công");
+
+  await page.goto("/dashboard");
+  await expect(page.getByText("Sếp vừa giao")).toBeVisible();
+  await expect(
+    page.locator(`a[href="/projects/${project.id}"]`, { hasText: BAO })
+  ).toBeVisible();
 });
 
 test("undo removes only what that dispatch created", async ({ page, api }) => {
@@ -108,7 +115,11 @@ test("undo removes only what that dispatch created", async ({ page, api }) => {
   expect(await api.assignments(project.id)).toHaveLength(1);
 });
 
-test("a typed place waits for the office", async ({ page }) => {
+test("a typed place waits for the office, then becomes phân công", async ({
+  page,
+  api,
+}) => {
+  const project = await api.createProject({ name: `Quán mới ${Date.now()}` });
   const place = `Quán cà phê ${Date.now()}`;
 
   await page.goto("/field/assign");
@@ -121,6 +132,26 @@ test("a typed place waits for the office", async ({ page }) => {
 
   await page.goto("/field");
   await expect(page.getByText(place)).toBeVisible();
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/dashboard");
+  const waiting = page.locator("div.rounded-lg.border", { hasText: place });
+  await expect(waiting.getByText("Chờ bổ sung")).toBeVisible();
+  // By label: before hydration the picker's arrow button is a combobox too, and
+  // text typed that early is lost, hence the retry.
+  const option = page.getByRole("option", { name: new RegExp(project.code) });
+  await expect(async () => {
+    await waiting.getByLabel("Đây là công trình nào?").fill(project.code);
+    await expect(option).toBeVisible({ timeout: 2000 });
+  }).toPass();
+  await option.click();
+  await waiting.getByRole("button", { name: "Gắn vào công trình" }).click();
+  await expect(waiting).toHaveCount(0);
+
+  expect(await api.assignments(project.id)).toEqual([
+    expect.objectContaining({ from_date: isoDay(1), to_date: isoDay(1) }),
+  ]);
+  await expect(page.getByText(displayDay(isoDay(1))).first()).toBeVisible();
 });
 
 test("iPhone home-screen icon opens the phone screen", async ({ request }) => {
