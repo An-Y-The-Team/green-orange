@@ -5,6 +5,7 @@
  */
 export enum QueryKey {
   PROJECTS = "projects",
+  REMEDY_PROJECTS = "remedy-projects",
   SHIFT = "shift",
   HISTORY = "history",
 }

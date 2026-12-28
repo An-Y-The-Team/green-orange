@@ -165,6 +165,8 @@ other route rejects them. A worker sees exactly their own rows.
 
 - `GET /worker/me`, `GET /worker/projects` — projects they're assigned to today,
   excluding closed ones.
+- `GET /worker/remedy-projects`: the same, over the last 14 days. The picker of
+  "Báo quên chấm công", for a worker who was only sent there for one day.
 - `GET /worker/shift` — `{shift: {...} | null}`, always an envelope: a bare
   `null` is an empty 200 body the app cannot parse. `stale` means the shift
   started on an earlier business day, i.e. they forgot to chấm công ra.

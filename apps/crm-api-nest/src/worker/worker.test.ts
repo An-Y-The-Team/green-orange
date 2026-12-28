@@ -21,6 +21,7 @@ import { describe, expect, test } from "bun:test";
 import { computeShiftHours } from "../common/shift-hours";
 import type { PrismaService } from "../prisma/prisma.service";
 import {
+  assignedProjects,
   clockIn,
   clockOut,
   isStampedShift,
@@ -202,6 +203,30 @@ const dto = (overrides: Partial<Record<string, string | number>> = {}) => ({
   end_time: "06:00",
   reason: "Quên chấm công vào",
   ...overrides,
+});
+
+describe("assignedProjects", () => {
+  test("a window reaching back finds yesterday's one-day job, once", async () => {
+    let asked: unknown;
+    const project = { id: 2, code: "CT-2", name: "Bitexco" };
+    const prisma = {
+      assignment: {
+        findMany: async ({ where }: { where: unknown }) => {
+          asked = where;
+          return [{ project }, { project }];
+        },
+      },
+    } as unknown as PrismaService;
+    const from = day("2026-07-22");
+    const to = day("2026-08-05");
+    expect(await assignedProjects(prisma, 1, { from, to })).toEqual([project]);
+    expect(asked).toEqual({
+      crew_member_id: 1,
+      from_date: { lte: to },
+      OR: [{ to_date: null }, { to_date: { gte: from } }],
+      project: { stage: { not: "closed" } },
+    });
+  });
 });
 
 describe("submitRemedy (đơn bù công)", () => {

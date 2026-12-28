@@ -380,6 +380,35 @@ export const clockOut = async (prisma: PrismaService, crewMemberId: number) => {
   return record;
 };
 
+// How far back "Báo quên chấm công" offers a công trình.
+const REMEDY_WINDOW_DAYS = 14;
+
+/**
+ * The open công trình a worker was on, newest first, between two days. Exported
+ * for the unit test.
+ */
+export const assignedProjects = async (
+  prisma: PrismaService,
+  crewMemberId: number,
+  { from, to }: { from: Date; to: Date }
+) => {
+  const assignments = await prisma.assignment.findMany({
+    where: {
+      crew_member_id: crewMemberId,
+      from_date: { lte: to },
+      OR: [{ to_date: null }, { to_date: { gte: from } }],
+      project: { stage: { not: "closed" } },
+    },
+    select: {
+      project: { select: { id: true, code: true, name: true } },
+    },
+    orderBy: { from_date: "desc" },
+  });
+  // Overlapping assignments are allowed — dedupe to one entry per project.
+  const byId = new Map(assignments.map(({ project }) => [project.id, project]));
+  return [...byId.values()];
+};
+
 @Worker()
 @Controller("worker")
 class WorkerController {
@@ -402,23 +431,23 @@ class WorkerController {
   @Get("projects")
   async projects(@CurrentCrew() crewMemberId: number) {
     const today = businessToday();
-    const assignments = await this.prisma.assignment.findMany({
-      where: {
-        crew_member_id: crewMemberId,
-        from_date: { lte: today },
-        OR: [{ to_date: null }, { to_date: { gte: today } }],
-        project: { stage: { not: "closed" } },
-      },
-      select: {
-        project: { select: { id: true, code: true, name: true } },
-      },
-      orderBy: { from_date: "desc" },
+    return assignedProjects(this.prisma, crewMemberId, {
+      from: today,
+      to: today,
     });
-    // Overlapping assignments are allowed — dedupe to one entry per project.
-    const byId = new Map(
-      assignments.map(({ project }) => [project.id, project])
-    );
-    return [...byId.values()];
+  }
+
+  /**
+   * The picker of "Báo quên chấm công": also the công trình of the last days. A
+   * worker sent somewhere for one day has nothing assigned the day after, which
+   * is when they notice. Not in /projects: those can be clocked into.
+   */
+  @Get("remedy-projects")
+  remedyProjects(@CurrentCrew() crewMemberId: number) {
+    const to = businessToday();
+    const from = businessToday();
+    from.setUTCDate(from.getUTCDate() - REMEDY_WINDOW_DAYS);
+    return assignedProjects(this.prisma, crewMemberId, { from, to });
   }
 
   /**

@@ -45,8 +45,8 @@ export function RemedyPage({
   // Only needed when the worker picks a day themselves; closing a known shift
   // already carries its own project.
   const projects = use(
-    cachedFetch(QueryKey.PROJECTS, () =>
-      apiFetch<ProjectRef[]>({ path: "/worker/projects" })
+    cachedFetch(QueryKey.REMEDY_PROJECTS, () =>
+      apiFetch<ProjectRef[]>({ path: "/worker/remedy-projects" })
     )
   );
 
@@ -161,6 +161,12 @@ export function RemedyPage({
               ))}
             </select>
           </label>
+          {projects.length === 0 ? (
+            <p className="hint">
+              Hai tuần qua bạn chưa được phân công công trình nào. Báo văn phòng
+              để được phân công.
+            </p>
+          ) : null}
 
           <label className="field">
             Ngày làm
