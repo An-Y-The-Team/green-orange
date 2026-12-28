@@ -9,6 +9,7 @@ import {
   CardTitle,
 } from "@yan/ui/components/card";
 
+import { listDispatches } from "@/app/(field)/dispatch/queries";
 import { EmptyState } from "@/components/empty-state/empty-state";
 import { PageHeader } from "@/components/page-header/page-header";
 import { OVERDUE_LABEL } from "@/constants/labels";
@@ -32,6 +33,7 @@ import {
   listBills,
   listPaymentMilestones,
 } from "../receivables/queries";
+import { BossDispatches } from "./components/boss-dispatches/boss-dispatches";
 import { PipelineBlock } from "./components/pipeline-block/pipeline-block";
 
 // Rows per panel. The TOTALS no longer come from these — see the summary read.
@@ -95,6 +97,7 @@ export default async function DashboardPage() {
     staleShifts,
     summary,
     pipeline,
+    dispatches,
   ] = await Promise.all([
     listProjects({
       stage: ProjectStage.REQUEST,
@@ -124,6 +127,7 @@ export default async function DashboardPage() {
     // "no Tổng công nợ" comment was waiting for.
     getReceivablesSummary(),
     getProjectsSummary(),
+    listDispatches(),
   ]);
 
   // The two đợt reads overlap on an overdue awaiting_payment row — dedupe by id.
@@ -171,6 +175,8 @@ export default async function DashboardPage() {
           </Button>
         }
       />
+
+      <BossDispatches dispatches={dispatches} />
 
       <PipelineBlock stages={pipeline} />
 

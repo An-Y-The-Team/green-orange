@@ -863,6 +863,22 @@ route group with its own minimal layout (no sidebar; bottom bar).
 └────────────────────────┘
 ```
 
+**Giao việc (2026-12-28), now the first thing on the screen.** "Hôm nay ai ở đâu"
+lists each site, its people and who has clocked in, under one big **Giao việc**
+button (also in the bottom bar). `/field/assign` asks where, who, which day, then
+hands a ready message to the phone's share sheet for the Zalo group.
+
+- Saving creates normal phân công rows, so the thợ see the site in the Mini App
+  at once. One day by default, "Đến khi xong" for an open-ended one.
+- A place that is not in the CRM is kept as typed and waits as "Chờ bổ sung".
+  The office attaches it to a công trình from "Sếp vừa giao" on `/dashboard`;
+  only then do the thợ see it.
+- "Giao nhầm? Hủy lượt này" removes only the rows that lượt created.
+- `app/manifest.ts` + `app/apple-icon.tsx` make "Thêm vào màn hình chính" open
+  `/field` full-screen.
+- NestJS only (`/dispatches`): the Python backend is being retired, and shows
+  these panels empty.
+
 Scope (only what happens away from the desk): today's appointments with
 one-tap "Bắt đầu khảo sát", quick request intake, survey notes + photo
 capture, quote decide buttons, stage-5 sub-status bumps + "Xác nhận hoàn

@@ -59,6 +59,29 @@ export async function createDispatch(
   }
 }
 
+/** The office names the công trình behind a typed place. */
+export async function resolveDispatch(
+  id: number,
+  _prev: ServerActionState,
+  projectId: number
+): Promise<ServerActionState> {
+  try {
+    await apiSend<Dispatch>(`/dispatches/${id}/resolve`, "POST", {
+      project_id: projectId,
+    });
+    revalidateDispatch(projectId);
+    return {
+      success: true,
+      message: "Đã gắn công trình. Thợ thấy công trình này trên app.",
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: toActionError(error, ACTION_MESSAGES.saveFailed(NOUNS.dispatch)),
+    };
+  }
+}
+
 /** Undo: the phân công rows this dispatch created are removed with it. */
 export async function deleteDispatch(
   id: number,
