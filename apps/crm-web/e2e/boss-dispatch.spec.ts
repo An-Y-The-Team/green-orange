@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
 
+import { ProjectStage } from "@/app/(dashboard)/projects/enums";
+
 import { displayDay, expect, isoDay, test } from "./fixtures";
 
 /**
@@ -121,6 +123,30 @@ test("one sentence fills the form, the site is still hers to tap", async ({
       to_date: isoDay(1),
     }),
   ]);
+});
+
+test("sent day by day to one site: one name, not a double booking", async ({
+  page,
+  api,
+}) => {
+  const project = await api.createProject({ stage: ProjectStage.EXECUTION });
+  for (const day of [isoDay(-1), isoDay()])
+    await api.createAssignment({
+      projectId: project.id,
+      crewMemberId: 1,
+      fromDate: day,
+      toDate: day,
+    });
+
+  await page.goto(`/projects/${project.id}`);
+  await expect(page.getByText("Nhân sự (1)").first()).toBeVisible();
+  await expect(page.getByText("Trùng lịch trong công trình")).toHaveCount(0);
+
+  await page.goto(`/projects/${project.id}/print/worker-list`);
+  const cell = (name: string) => page.getByRole("cell", { name, exact: true });
+  await expect(cell(BAO)).toHaveCount(1);
+  await expect(cell(displayDay(isoDay(-1)))).toBeVisible();
+  await expect(cell(displayDay(isoDay()))).toBeVisible();
 });
 
 test("undo removes only what that dispatch created", async ({ page, api }) => {

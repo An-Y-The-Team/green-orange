@@ -10,6 +10,7 @@ import {
 } from "@yan/ui/components/table";
 
 import { getProjectAssignments } from "@/app/(dashboard)/crew/queries";
+import { assignmentsByMember } from "@/app/(dashboard)/crew/utils/assignments-by-member/assignments-by-member";
 import { BackLink } from "@/components/back-link/back-link";
 import { DocumentShell } from "@/components/document-shell/document-shell";
 import { BACK_TO, FIELDS } from "@/constants/labels";
@@ -29,7 +30,7 @@ export default async function WorkerListPage({
   const project = await getProject(Number(id));
   if (!project) notFound();
 
-  const rows = await getProjectAssignments(project.id);
+  const { rows } = assignmentsByMember(await getProjectAssignments(project.id));
 
   return (
     <>

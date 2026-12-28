@@ -48,6 +48,7 @@ export type Api = {
     projectId: number;
     crewMemberId: number;
     fromDate: string;
+    toDate?: string;
   }): Promise<AssignmentRow>;
   createProject(opts?: {
     stage?: ProjectStage;
@@ -166,11 +167,12 @@ function makeApi(request: APIRequestContext): Api {
       return (await res.json()) as AssignmentRow[];
     },
 
-    createAssignment: ({ projectId, crewMemberId, fromDate }) =>
+    createAssignment: ({ projectId, crewMemberId, fromDate, toDate }) =>
       post("/assignments", {
         project_id: projectId,
         crew_member_id: crewMemberId,
         from_date: fromDate,
+        to_date: toDate,
       }),
 
     // ponytail: retried, not fixed here. POST /projects derives its code from
