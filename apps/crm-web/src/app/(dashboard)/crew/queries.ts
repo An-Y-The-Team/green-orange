@@ -26,8 +26,16 @@ export async function listCrewRoles(): Promise<CrewRole[]> {
 export async function listCrew({
   limit,
   offset,
-}: { limit?: number; offset?: number } = {}): Promise<CrewMember[]> {
-  return apiFetchSafe<CrewMember[]>(`/crew${pageQuery({ limit, offset })}`, []);
+  status,
+}: {
+  limit?: number;
+  offset?: number;
+  status?: CrewMemberStatus;
+} = {}): Promise<CrewMember[]> {
+  const params = new URLSearchParams(pageQuery({ limit, offset }).slice(1));
+  if (status) params.set("status", status);
+  const query = params.toString();
+  return apiFetchSafe<CrewMember[]>(`/crew${query ? `?${query}` : ""}`, []);
 }
 
 /**

@@ -60,6 +60,7 @@ export const NOUNS = {
   contact: "liên hệ",
   contract: "hợp đồng",
   crewMember: "nhân sự",
+  dispatch: "lượt giao việc",
   location: "địa điểm thi công",
   milestone: "đợt thanh toán",
   note: "ghi chú",
