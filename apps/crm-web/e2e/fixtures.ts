@@ -35,7 +35,20 @@ const TYPE_ID = 1;
 export type ProjectRow = { id: number; code: string; stage: string };
 export type QuoteRow = { id: number; version: number };
 
+export type AssignmentRow = {
+  crew_member_id: number;
+  from_date: string;
+  to_date: string | null;
+};
+
 export type Api = {
+  /** Phân công rows of one công trình, straight from the API. */
+  assignments(projectId: number): Promise<AssignmentRow[]>;
+  createAssignment(opts: {
+    projectId: number;
+    crewMemberId: number;
+    fromDate: string;
+  }): Promise<AssignmentRow>;
   createProject(opts?: {
     stage?: ProjectStage;
     name?: string;
@@ -100,9 +113,11 @@ let counter = 0;
 /** Unique per worker AND per run, so re-runs never collide on a name. */
 const uniqueName = (label: string) => `E2E ${label} ${Date.now()}-${counter++}`;
 
-function makeApi(request: APIRequestContext): Api {
-  let token: string | undefined;
+// One login per worker process, not per test: POST /auth/token is throttled at 20
+// a minute, and the suite has more tests than that.
+let token: string | undefined;
 
+function makeApi(request: APIRequestContext): Api {
   const headers = async () => {
     if (!token) {
       // AUTH_MODE=local — the same password grant crm-web itself mints with.
@@ -142,6 +157,22 @@ function makeApi(request: APIRequestContext): Api {
   };
 
   return {
+    assignments: async (projectId) => {
+      const res = await request.get(
+        `${API_URL}/assignments?project_id=${projectId}`,
+        { headers: await headers() }
+      );
+      expect(res.ok(), `GET /assignments → ${res.status()}`).toBe(true);
+      return (await res.json()) as AssignmentRow[];
+    },
+
+    createAssignment: ({ projectId, crewMemberId, fromDate }) =>
+      post("/assignments", {
+        project_id: projectId,
+        crew_member_id: crewMemberId,
+        from_date: fromDate,
+      }),
+
     // ponytail: retried, not fixed here. POST /projects derives its code from
     // `max(id) + 1` (crm-api-nest common/code.ts `nextCode`) outside any lock,
     // so two creates in the same instant produce the same CT-YYYY-NNN and one

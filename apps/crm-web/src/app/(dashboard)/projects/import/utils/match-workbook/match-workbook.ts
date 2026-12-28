@@ -3,13 +3,11 @@ import type {
   Contact,
   Location,
 } from "@/app/(dashboard)/clients/types";
+import { fold } from "@/utils/fold/fold";
 
 import type { Project, ProjectType } from "../../../types";
 import type { ParsedWorkbook } from "../../types";
-import {
-  fold,
-  normalizePhone,
-} from "../parse-quote-workbook/parse-quote-workbook";
+import { normalizePhone } from "../parse-quote-workbook/parse-quote-workbook";
 
 /**
  * Comparison key for names and addresses typed by hand: no diacritics, no

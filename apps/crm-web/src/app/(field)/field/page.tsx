@@ -18,8 +18,10 @@ import { storedTotals } from "@/utils/quote-totals/quote-totals";
 import { todayISO } from "@/utils/today-iso/today-iso";
 
 import { FieldAppointmentCard } from "../components/field-appointment-card/field-appointment-card";
+import { FieldBoardCard } from "../components/field-board-card/field-board-card";
 import { FieldQuoteCard } from "../components/field-quote-card/field-quote-card";
 import { FieldSubStatusCard } from "../components/field-sub-status-card/field-sub-status-card";
+import { getFieldBoard } from "../dispatch/queries";
 
 export default async function FieldPage() {
   const today = todayISO();
@@ -29,7 +31,8 @@ export default async function FieldPage() {
   // MAX_PAGE_SIZE })` filtered in JS, so a project past that window dropped off
   // the boss's phone silently. The list endpoint carries working_contact (F19)
   // and decision_maker (F41 — the card's [Gọi] fallback), so no per-row refetch.
-  const [todayAppointments, onSite, quotes] = await Promise.all([
+  const [board, todayAppointments, onSite, quotes] = await Promise.all([
+    getFieldBoard(),
     listProjects({
       stage: ProjectStage.REQUEST,
       appointmentDate: today,
@@ -55,12 +58,13 @@ export default async function FieldPage() {
   return (
     <div className="space-y-4">
       {/* The screen's name, for a screen reader and for the document outline —
-          on a 390px phone UI there is no room to print it, and the four cards
+          on a 390px phone UI there is no room to print it, and the cards
           below are its sections. */}
       <h1 className="sr-only">Chế độ hiện trường</h1>
+      <FieldBoardCard board={board} />
       <Card>
         <CardHeader>
-          <CardTitle as="h2">Hôm nay</CardTitle>
+          <CardTitle as="h2">Lịch hẹn hôm nay</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           {todayAppointments.length === 0 ? (

@@ -38,6 +38,7 @@ import {
   MilestoneType,
   SettlementStatus,
 } from "@/app/(dashboard)/receivables/enums";
+import { Presence } from "@/app/(field)/dispatch/enums";
 import { AttachmentKind } from "@/components/attachments/enums";
 
 type BadgeVariant =
@@ -223,6 +224,19 @@ export const CREW_MEMBER_STATUSES: Record<CrewMemberStatus, Label> = {
   [CrewMemberStatus.WORKING]: { label: "Đang làm", variant: "default" },
   [CrewMemberStatus.ON_LEAVE]: { label: "Tạm nghỉ", variant: "secondary" },
   [CrewMemberStatus.LEFT]: { label: "Nghỉ việc", variant: "secondary" },
+};
+
+/** "Hôm nay ai ở đâu": has this person clocked in at the site today? */
+export const PRESENCES: Record<Presence, Label> = {
+  [Presence.ON_SITE]: { label: "Đang làm", variant: "default" },
+  [Presence.DONE]: { label: "Đã về", variant: "success" },
+  [Presence.NOT_YET]: { label: "Chưa chấm công", variant: "warning" },
+};
+
+/** A place the boss typed that no công trình is attached to yet. */
+export const WAITING_DISPATCH_LABEL: Label = {
+  label: "Chờ bổ sung",
+  variant: "warning",
 };
 
 export const TIMEKEEPING_SOURCES: Record<TimekeepingSource, string> = {
