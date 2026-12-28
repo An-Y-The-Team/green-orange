@@ -6,6 +6,7 @@ import { ClientsModule } from "./clients/clients.module";
 import { CompanyModule } from "./company/company.module";
 import { ContractsModule } from "./contracts/contracts.module";
 import { CrewModule } from "./crew/crew.module";
+import { DispatchesModule } from "./dispatches/dispatches.module";
 import { HealthController } from "./health/health.controller";
 import { PaperworkModule } from "./paperwork/paperwork.module";
 import { PrismaModule } from "./prisma/prisma.module";
@@ -27,6 +28,7 @@ import { ZaloModule } from "./zalo/zalo.module";
     CompanyModule,
     PaperworkModule,
     CrewModule,
+    DispatchesModule,
     ReceivablesModule,
     WorkerModule,
     ZaloModule,
