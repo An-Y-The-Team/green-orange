@@ -167,6 +167,7 @@ model Project {
   bills              Bill[]
   payment_milestones PaymentMilestone[]
   assignments        Assignment[]
+  dispatches         Dispatch[]
   timekeeping        TimekeepingRecord[]
   attachments        Attachment[]
   notes              ProjectNote[]
@@ -439,6 +440,7 @@ model CrewMember {
   assignments  Assignment[]
   timekeeping  TimekeepingRecord[]
   attachments  Attachment[] // CCCD / chứng chỉ scans; delete guard
+  dispatches   Dispatch[]
 
   @@index([status]) // GET /crew?status=
   @@index([employment_type]) // GET /crew?employment_type=
@@ -452,15 +454,40 @@ model Assignment {
   role_id        Int? // overrides member's default role
   from_date      DateTime  @db.Date
   to_date        DateTime? @db.Date // null = open-ended
+  dispatch_id    Int? // set when it came from the boss's phone; undoing the dispatch removes it
   // overlaps allowed — non-blocking warning in app, no DB constraint
 
   project     Project    @relation(fields: [project_id], references: [id])
   crew_member CrewMember @relation(fields: [crew_member_id], references: [id])
   role        CrewRole?  @relation(fields: [role_id], references: [id])
+  dispatch    Dispatch?  @relation(fields: [dispatch_id], references: [id], onDelete: Cascade)
 
   @@index([project_id]) // GET /assignments?project_id, project delete guard _count
   @@index([crew_member_id]) // GET /assignments?crew_member_id, overlap warning, member delete guard
   @@index([role_id]) // role delete guard + its FK RESTRICT check
+  @@index([dispatch_id]) // undo cascade
+}
+
+// One "Giao việc" tap on the boss's phone (/field/assign): who goes where, which
+// day. With a project its Assignment rows are created in the same transaction;
+// without one she typed only a `place`, and it waits ("Chờ bổ sung") until the
+// office attaches a công trình.
+model Dispatch {
+  id         Int      @id @default(autoincrement())
+  project_id Int?
+  place      String? // what she typed; kept after a project is attached
+  note       String? // "tầng 5, chiều": goes into the Zalo message
+  work_date  DateTime @db.Date
+  until_done Boolean  @default(false) // false = that day only, true = open-ended
+  created_by String?
+  created_at DateTime @default(now())
+
+  project     Project?     @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  crew        CrewMember[]
+  assignments Assignment[]
+
+  @@index([project_id]) // the waiting list (IS NULL) + ON DELETE CASCADE child scan
+  @@index([created_at]) // the dashboard's recent window
 }
 
 model TimekeepingRecord {

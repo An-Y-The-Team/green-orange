@@ -346,10 +346,27 @@ project has one settlement and `settlement_id` is unique, there is exactly
 | crew_member_id      | FK → crew_member     |                                 |
 | role_id             | FK → crew_role, null | overrides member's default role |
 | from_date / to_date | date                 | to_date null = open-ended       |
+| dispatch_id         | FK → dispatch, null  | set when sent from the phone    |
 
 Overlapping assignments for one member are **allowed** — the app shows a
 non-blocking warning, no DB constraint. Stage-4 "Danh sách nhân sự" and the
 stage-5 worker list are generated from these rows.
+
+### dispatch (one "Giao việc" from the boss's phone, NestJS only)
+
+| column     | type               | notes                                                        |
+| ---------- | ------------------ | ------------------------------------------------------------ |
+| id         | serial PK          |                                                              |
+| project_id | FK → project, null | null = only a place, "Chờ bổ sung" until the office attaches |
+| place      | text, null         | what she typed; one of project_id / place is always set      |
+| note       | text, null         | "tầng 5, chiều"                                              |
+| work_date  | date               |                                                              |
+| until_done | bool               | false = that day only, true = open-ended                     |
+| created_by | text, null         | username                                                     |
+| created_at | timestamp          |                                                              |
+
+Many-to-many with crew_member (who was sent). Its assignment rows are created
+with it, or when a project is attached; deleting it deletes those rows.
 
 ### timekeeping_record
 
