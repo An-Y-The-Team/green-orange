@@ -54,7 +54,7 @@ const PHONE_MESSAGE =
 
 const EMPLOYMENT_TYPE = ["permanent", "day_hire"];
 // Only a working member can take a NEW assignment — see assertAssignmentRefs.
-const CREW_STATUS_WORKING = "working";
+export const CREW_STATUS_WORKING = "working";
 const CREW_STATUS = [CREW_STATUS_WORKING, "on_leave", "left"];
 // Manual is the source of truth for a member+day — see timekeepingSummary.
 // Source + status constants are exported: worker.module.ts (the mini-app

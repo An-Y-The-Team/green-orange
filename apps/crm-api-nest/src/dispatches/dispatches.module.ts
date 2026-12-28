@@ -25,6 +25,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   MinLength,
 } from "class-validator";
@@ -41,11 +42,13 @@ import {
 } from "../common/pagination";
 import { assertProjectOpen } from "../common/project-lock";
 import {
+  CREW_STATUS_WORKING,
   TIMEKEEPING_STATUS_REJECTED,
   assertAssignmentRefs,
 } from "../crew/crew.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { buildBoard } from "./board";
+import { readSentence } from "./read-sentence";
 
 const MAX_CREW = 50;
 const MAX_TEXT = 200;
@@ -79,6 +82,11 @@ class CreateDispatchDto {
 
 class ResolveDispatchDto {
   @IsInt() project_id: number;
+}
+
+class ReadSentenceDto {
+  @Trim() @IsString() @MinLength(1) @MaxLength(MAX_TEXT) text: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) today: string;
 }
 
 const SITE = {
@@ -258,6 +266,45 @@ export class DispatchesController {
           project_id: row.project_id,
         });
       return row;
+    });
+  }
+
+  /**
+   * "Hiếu với Nam qua Vincom chiều nay" → the fields of the form. Saves nothing
+   * and calls nobody: the matching is rules, on this server.
+   */
+  @Post("read")
+  @HttpCode(200)
+  async read(@Body() { text, today }: ReadSentenceDto) {
+    // The same open công trình and working crew the form offers.
+    const [roster, projects] = await Promise.all([
+      this.prisma.crewMember.findMany({
+        where: { status: CREW_STATUS_WORKING },
+        select: { id: true, name: true },
+        take: MAX_PAGE_SIZE,
+      }),
+      this.prisma.project.findMany({
+        where: { stage: { not: "closed" }, status: "active" },
+        select: {
+          id: true,
+          name: true,
+          location: { select: { name: true, address: true } },
+          client: { select: { name: true } },
+        },
+        orderBy: { id: "desc" },
+        take: MAX_PAGE_SIZE,
+      }),
+    ]);
+    return readSentence({
+      text,
+      today,
+      roster,
+      jobs: projects.map(({ id, name, location, client }) => ({
+        id,
+        name,
+        location_name: location?.name ?? "",
+        address: [location?.address, client?.name].filter(Boolean).join(" "),
+      })),
     });
   }
 
