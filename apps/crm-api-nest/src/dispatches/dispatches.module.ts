@@ -52,6 +52,8 @@ import { readSentence } from "./read-sentence";
 
 const MAX_CREW = 50;
 const MAX_TEXT = 200;
+// A whole day's plan said in one go.
+const MAX_SENTENCE = 500;
 // How long a sent dispatch stays on the office's dashboard. Waiting ones stay
 // until somebody deals with them.
 const RECENT_DAYS = 2;
@@ -85,7 +87,9 @@ class ResolveDispatchDto {
 }
 
 class ReadSentenceDto {
-  @Trim() @IsString() @MinLength(1) @MaxLength(MAX_TEXT) text: string;
+  @Trim() @IsString() @MinLength(1) @MaxLength(MAX_SENTENCE) text: string;
+  /** The text comes from speech recognition: sound-alike names are asked about. */
+  @IsOptional() @IsBoolean() spoken?: boolean;
   @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) today: string;
 }
 
@@ -275,7 +279,7 @@ export class DispatchesController {
    */
   @Post("read")
   @HttpCode(200)
-  async read(@Body() { text, today }: ReadSentenceDto) {
+  async read(@Body() { text, today, spoken }: ReadSentenceDto) {
     // The same open công trình and working crew the form offers.
     const [roster, projects] = await Promise.all([
       this.prisma.crewMember.findMany({
@@ -298,6 +302,7 @@ export class DispatchesController {
     return readSentence({
       text,
       today,
+      spoken,
       roster,
       jobs: projects.map(({ id, name, location, client }) => ({
         id,

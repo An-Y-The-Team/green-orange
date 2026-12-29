@@ -78,6 +78,23 @@ export const matchPerson = (
   };
 };
 
+/**
+ * Speech recognition mixes up tones ("Nam" comes back as "Năm"), so a name that
+ * was heard, not typed, also means everybody who differs only by accents.
+ */
+export const asHeard = (person: Match, roster: RosterMember[]): Match => {
+  const called = words(person.text);
+  const alike = roster
+    .filter(({ name }) => endsWith(words(name), called))
+    .map(({ id }) => id)
+    .filter((id) => !person.options.includes(id));
+  return {
+    ...person,
+    options: [...person.options, ...alike],
+    certain: person.certain && alike.length === 0,
+  };
+};
+
 /** Edit distance is at most `limit`. */
 const isNear = (a: string, b: string, limit: number): boolean => {
   if (Math.abs(a.length - b.length) > limit) return false;
