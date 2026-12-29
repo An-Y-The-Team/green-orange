@@ -123,11 +123,12 @@ const sameWord = (a: string, b: string): boolean =>
 export const floorsOf = (text: string): string[] =>
   [...normalizeSearch(text).matchAll(FLOOR)].map(([, floor]) => floor);
 
+export const withoutFloors = (text: string): string =>
+  normalizeSearch(text).replace(FLOOR, " ");
+
 /** The words that say which building, without floors and filler. */
-const placeWords = (text: string): string[] =>
-  words(normalizeSearch(text).replace(FLOOR, " ")).filter(
-    (word) => !FILLER.has(word)
-  );
+export const placeWords = (text: string): string[] =>
+  words(withoutFloors(text)).filter((word) => !FILLER.has(word));
 
 const hasPhrase = (title: string[], phrase: string[]): boolean =>
   title.some((_, at) =>

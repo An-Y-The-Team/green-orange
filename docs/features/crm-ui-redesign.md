@@ -884,7 +884,9 @@ hands a ready message to the phone's share sheet for the Zalo group.
   sites ("Hiếu qua Vincom 3 ngày, Tú qua Bitexco"), each with its own people,
   length and floor, and `start`, the first day. No screen uses them yet, and a
   length has no column to be saved in. `spoken: true` is for text from speech
-  recognition: names that differ only by accents (Nam, Năm) are asked about.
+  recognition: names that differ only by accents (Nam, Năm) are asked about, and
+  a site may be written as it sounds ("vin com", "bi tếch cô"). The same sounds
+  count as that site, nearly the same only puts it first among the `options`.
 - NestJS only (`/dispatches`): the Python backend is being retired, and shows
   these panels empty.
 
